@@ -1,0 +1,136 @@
+openapi: 3.0.3
+info:
+  title: Excalibooks API
+  version: 0.1.0
+  description: MVP API for creating notebooks and updating notebook pages.
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: Return the current user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+  /notebooks:
+    post:
+      operationId: createNotebook
+      summary: Create a notebook with its 200 pages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateNotebookRequest"
+      responses:
+        "201":
+          description: Notebook created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notebook"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /notebooks/{notebookID}/pages/{pageNumber}:
+    put:
+      operationId: updateNotebookPage
+      summary: Update the content of a notebook page
+      parameters:
+        - name: notebookID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePageRequest"
+      responses:
+        "200":
+          description: Page updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageMeta"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Notebook or page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Me:
+      type: object
+      required: [user_id]
+      properties:
+        user_id:
+          type: string
+    Notebook:
+      type: object
+      required: [notebook_id, display_name, created_at, edited_at]
+      properties:
+        notebook_id:
+          type: string
+        display_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: string
+          format: date-time
+    CreateNotebookRequest:
+      type: object
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+    UpdatePageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: object
+          additionalProperties: true
+    PageMeta:
+      type: object
+      required: [notebook_page_id, page_number, edited_at]
+      properties:
+        notebook_page_id:
+          type: string
+        page_number:
+          type: integer
+        edited_at:
+          type: string
+          format: date-time
