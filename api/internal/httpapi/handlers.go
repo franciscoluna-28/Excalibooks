@@ -110,6 +110,42 @@ func createNotebook(deps Deps, w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) GetNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
+	getNotebookPage(s.deps, w, r, notebookID, pageNumber)
+}
+
+func getNotebookPage(deps Deps, w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
+	if err := validate.Var(pageNumber, "gte=1,lte=200"); err != nil {
+		writeError(w, http.StatusBadRequest, "page_number must be between 1 and 200")
+		return
+	}
+
+	page, err := deps.Store.Pages.GetForUser(r.Context(), notebookID, pageNumber, deps.UserID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "notebook page not found")
+		return
+	case err != nil:
+		log.Printf("get notebook page: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not load notebook page")
+		return
+	}
+
+	var content map[string]any
+	if err := json.Unmarshal(page.Content, &content); err != nil {
+		log.Printf("decode notebook page content: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not load notebook page")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, NotebookPage{
+		NotebookPageId: page.ID,
+		PageNumber:     page.PageNumber,
+		Content:        content,
+		EditedAt:       page.EditedAt,
+	})
+}
+
 func (s *Server) UpdateNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
 	updateNotebookPage(s.deps, w, r, notebookID, pageNumber)
 }

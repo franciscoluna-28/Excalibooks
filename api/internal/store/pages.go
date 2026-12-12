@@ -28,6 +28,25 @@ func (r *PageRepository) BulkCreate(ctx context.Context, pages []domain.Notebook
 	return err
 }
 
+func (r *PageRepository) GetForUser(ctx context.Context, notebookID string, pageNumber int, userID string) (domain.NotebookPage, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT p.notebook_page_id, p.notebook_id, p.page_number, p.content, p.created_at, p.edited_at
+		FROM notebook_pages p
+		JOIN notebooks n ON n.notebook_id = p.notebook_id
+		WHERE p.notebook_id = $1 AND p.page_number = $2 AND n.user_id = $3`,
+		notebookID, pageNumber, userID,
+	)
+
+	var page domain.NotebookPage
+	if err := row.Scan(&page.ID, &page.NotebookID, &page.PageNumber, &page.Content, &page.CreatedAt, &page.EditedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.NotebookPage{}, ErrNotFound
+		}
+		return domain.NotebookPage{}, err
+	}
+	return page, nil
+}
+
 func (r *PageRepository) UpdateContent(ctx context.Context, notebookID string, pageNumber int, content json.RawMessage) (domain.NotebookPage, error) {
 	row := r.db.QueryRow(ctx, `
 		UPDATE notebook_pages

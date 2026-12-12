@@ -40,6 +40,14 @@ type Notebook struct {
 	NotebookId  string    `json:"notebook_id"`
 }
 
+// NotebookPage defines model for NotebookPage.
+type NotebookPage struct {
+	Content        map[string]any `json:"content"`
+	EditedAt       time.Time      `json:"edited_at"`
+	NotebookPageId string         `json:"notebook_page_id"`
+	PageNumber     int            `json:"page_number"`
+}
+
 // PageMeta defines model for PageMeta.
 type PageMeta struct {
 	EditedAt       time.Time `json:"edited_at"`
@@ -151,6 +159,11 @@ type ClientInterface interface {
 	// Corresponds with POST /notebooks (the `CreateNotebook` operationId).
 	CreateNotebook(ctx context.Context, body CreateNotebookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetNotebookPage Get the content of a notebook page
+	//
+	// Corresponds with GET /notebooks/{notebookID}/pages/{pageNumber} (the `GetNotebookPage` operationId).
+	GetNotebookPage(ctx context.Context, notebookID string, pageNumber int, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UpdateNotebookPageWithBody Update the content of a notebook page
 	//
 	// Takes any type of body and a specified content type.
@@ -205,6 +218,21 @@ func (c *Client) CreateNotebookWithBody(ctx context.Context, contentType string,
 // Corresponds with POST /notebooks (the `CreateNotebook` operationId).
 func (c *Client) CreateNotebook(ctx context.Context, body CreateNotebookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateNotebookRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetNotebookPage Get the content of a notebook page
+//
+// Corresponds with GET /notebooks/{notebookID}/pages/{pageNumber} (the `GetNotebookPage` operationId).
+func (c *Client) GetNotebookPage(ctx context.Context, notebookID string, pageNumber int, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetNotebookPageRequest(c.Server, notebookID, pageNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -312,6 +340,47 @@ func NewCreateNotebookRequestWithBody(server string, contentType string, body io
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetNotebookPageRequest constructs an http.Request for the GetNotebookPage method
+func NewGetNotebookPageRequest(server string, notebookID string, pageNumber int) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "notebookID", notebookID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pageNumber", pageNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/notebooks/" + pathParam0 + "/pages/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -435,6 +504,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /notebooks (the `CreateNotebook` operationId).
 	CreateNotebookWithResponse(ctx context.Context, body CreateNotebookJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateNotebookResponse, error)
 
+	// GetNotebookPageWithResponse Get the content of a notebook page
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /notebooks/{notebookID}/pages/{pageNumber} (the `GetNotebookPage` operationId).
+	GetNotebookPageWithResponse(ctx context.Context, notebookID string, pageNumber int, reqEditors ...RequestEditorFn) (*GetNotebookPageResponse, error)
+
 	// UpdateNotebookPageWithBodyWithResponse Update the content of a notebook page
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -539,6 +615,61 @@ func (r CreateNotebookResponse) ContentType() string {
 	return ""
 }
 
+type GetNotebookPageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *NotebookPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetNotebookPageResponse) GetJSON200() *NotebookPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetNotebookPageResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetNotebookPageResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetNotebookPageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetNotebookPageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetNotebookPageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetNotebookPageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UpdateNotebookPageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -633,6 +764,19 @@ func (c *ClientWithResponses) CreateNotebookWithResponse(ctx context.Context, bo
 	return ParseCreateNotebookResponse(rsp)
 }
 
+// GetNotebookPageWithResponse Get the content of a notebook page
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /notebooks/{notebookID}/pages/{pageNumber} (the `GetNotebookPage` operationId).
+func (c *ClientWithResponses) GetNotebookPageWithResponse(ctx context.Context, notebookID string, pageNumber int, reqEditors ...RequestEditorFn) (*GetNotebookPageResponse, error) {
+	rsp, err := c.GetNotebookPage(ctx, notebookID, pageNumber, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetNotebookPageResponse(rsp)
+}
+
 // UpdateNotebookPageWithBodyWithResponse Update the content of a notebook page
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -718,6 +862,46 @@ func ParseCreateNotebookResponse(rsp *http.Response) (*CreateNotebookResponse, e
 	return response, nil
 }
 
+// ParseGetNotebookPageResponse parses an HTTP response from a GetNotebookPageWithResponse call
+func ParseGetNotebookPageResponse(rsp *http.Response) (*GetNotebookPageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetNotebookPageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest NotebookPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseUpdateNotebookPageResponse parses an HTTP response from a UpdateNotebookPageWithResponse call
 func ParseUpdateNotebookPageResponse(rsp *http.Response) (*UpdateNotebookPageResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -766,6 +950,9 @@ type ServerInterface interface {
 	// CreateNotebook Create a notebook with its 200 pages
 	// (POST /notebooks)
 	CreateNotebook(w http.ResponseWriter, r *http.Request)
+	// GetNotebookPage Get the content of a notebook page
+	// (GET /notebooks/{notebookID}/pages/{pageNumber})
+	GetNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int)
 	// UpdateNotebookPage Update the content of a notebook page
 	// (PUT /notebooks/{notebookID}/pages/{pageNumber})
 	UpdateNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int)
@@ -783,6 +970,12 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // CreateNotebook Create a notebook with its 200 pages
 // (POST /notebooks)
 func (_ Unimplemented) CreateNotebook(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetNotebookPage Get the content of a notebook page
+// (GET /notebooks/{notebookID}/pages/{pageNumber})
+func (_ Unimplemented) GetNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -820,6 +1013,41 @@ func (siw *ServerInterfaceWrapper) CreateNotebook(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateNotebook(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetNotebookPage operation middleware
+func (siw *ServerInterfaceWrapper) GetNotebookPage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "notebookID" -------------
+	var notebookID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "notebookID", chi.URLParam(r, "notebookID"), &notebookID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "notebookID", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pageNumber" -------------
+	var pageNumber int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pageNumber", chi.URLParam(r, "pageNumber"), &pageNumber, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageNumber", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNotebookPage(w, r, notebookID, pageNumber)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -983,6 +1211,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/notebooks", wrapper.CreateNotebook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/notebooks/{notebookID}/pages/{pageNumber}", wrapper.GetNotebookPage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/notebooks/{notebookID}/pages/{pageNumber}", wrapper.UpdateNotebookPage)

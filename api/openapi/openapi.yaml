@@ -39,6 +39,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
   /notebooks/{notebookID}/pages/{pageNumber}:
+    get:
+      operationId: getNotebookPage
+      summary: Get the content of a notebook page
+      parameters:
+        - name: notebookID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: Notebook page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotebookPage"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Notebook page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     put:
       operationId: updateNotebookPage
       summary: Update the content of a notebook page
@@ -131,6 +166,20 @@ components:
           type: string
         page_number:
           type: integer
+        edited_at:
+          type: string
+          format: date-time
+    NotebookPage:
+      type: object
+      required: [notebook_page_id, page_number, content, edited_at]
+      properties:
+        notebook_page_id:
+          type: string
+        page_number:
+          type: integer
+        content:
+          type: object
+          additionalProperties: true
         edited_at:
           type: string
           format: date-time
