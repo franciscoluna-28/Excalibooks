@@ -45,6 +45,30 @@ if (-not $ready) {
     throw "Postgres did not become ready in time."
 }
 
+Write-Host "[dev] waiting for MinIO..."
+$minioReady = $false
+for ($i = 0; $i -lt 60; $i++) {
+    try {
+        Invoke-WebRequest "http://localhost:9000/minio/health/live" -UseBasicParsing | Out-Null
+        $minioReady = $true
+        break
+    }
+    catch {
+        Start-Sleep -Seconds 1
+    }
+}
+if (-not $minioReady) {
+    throw "MinIO did not become ready in time."
+}
+
+Write-Host "[dev] ensuring S3 bucket..."
+docker compose -f $composeFile exec -T minio mcli alias set local http://127.0.0.1:9000 excalibooks excalibooks *> $null
+Assert-Exit $LASTEXITCODE "Could not configure the S3 alias."
+docker compose -f $composeFile exec -T minio mcli mb --ignore-existing local/excalibooks *> $null
+Assert-Exit $LASTEXITCODE "Could not create the S3 bucket."
+docker compose -f $composeFile exec -T minio mcli anonymous set download local/excalibooks *> $null
+Assert-Exit $LASTEXITCODE "Could not make the S3 bucket public."
+
 Write-Host "[dev] applying migrations..."
 Push-Location $apiDir
 try {
