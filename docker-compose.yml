@@ -1,0 +1,44 @@
+services:
+  api:
+    build: ./api
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./api:/app
+    environment:
+      DATABASE_URL: postgres://excalibooks:excalibooks@postgres:5432/excalibooks?sslmode=disable
+      DEFAULT_USER_ID: local
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: excalibooks
+      MINIO_SECRET_KEY: excalibooks
+      MINIO_BUCKET: excalibooks
+    depends_on:
+      - postgres
+      - minio
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: excalibooks
+      POSTGRES_PASSWORD: excalibooks
+      POSTGRES_DB: excalibooks
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: excalibooks
+      MINIO_ROOT_PASSWORD: excalibooks
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+volumes:
+  postgres_data:
+  minio_data:
