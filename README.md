@@ -9,14 +9,27 @@ Open source notebooks built from Excalidraw pages. See [Excalibooks.md](Excalibo
 
 ## Run locally
 
+One command (Windows PowerShell):
+
+```powershell
+.\dev.cmd
+```
+
+It checks Docker, starts Postgres and MinIO, applies migrations, then runs the
+API (`go run`) and the Next.js dev server (`npm run dev`). The app is at
+`http://localhost:3000` and the API at `http://localhost:8080`.
+
+Manual steps:
+
 ```sh
-docker compose up -d postgres
+docker compose up -d postgres minio
 cd api
 make migrate-up
 make run
+# in another terminal
+cd web
+npm run dev
 ```
-
-The API listens on `http://localhost:8080`.
 
 ## Configuration
 
