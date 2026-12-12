@@ -10,8 +10,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"excalibooks/api/internal/cleanup"
 	"excalibooks/api/internal/config"
 	"excalibooks/api/internal/httpapi"
+	"excalibooks/api/internal/storage"
 	"excalibooks/api/internal/store"
 )
 
@@ -34,7 +36,18 @@ func main() {
 		log.Fatalf("ensure default user: %v", err)
 	}
 
-	server := httpapi.NewServer(httpapi.Deps{Store: st, UserID: cfg.DefaultUserID})
+	objectStorage, err := storage.NewS3(ctx, cfg)
+	if err != nil {
+		log.Fatalf("init storage: %v", err)
+	}
+
+	go cleanup.Run(ctx, st, objectStorage, cfg.ImageCleanupInterval, cfg.ImageCleanupGrace)
+
+	server := httpapi.NewServer(httpapi.Deps{
+		Store:   st,
+		Storage: objectStorage,
+		UserID:  cfg.DefaultUserID,
+	})
 
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)

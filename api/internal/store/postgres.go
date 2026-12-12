@@ -23,6 +23,7 @@ type Store struct {
 	Users     *UserRepository
 	Notebooks *NotebookRepository
 	Pages     *PageRepository
+	Images    *ImageRepository
 }
 
 func New(pool *pgxpool.Pool) *Store {
@@ -35,6 +36,7 @@ func newStore(pool *pgxpool.Pool, db DBTX) *Store {
 		Users:     &UserRepository{db: db},
 		Notebooks: &NotebookRepository{db: db},
 		Pages:     &PageRepository{db: db},
+		Images:    &ImageRepository{db: db},
 	}
 }
 

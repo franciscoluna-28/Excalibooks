@@ -47,13 +47,32 @@ func (r *PageRepository) GetForUser(ctx context.Context, notebookID string, page
 	return page, nil
 }
 
-func (r *PageRepository) UpdateContent(ctx context.Context, notebookID string, pageNumber int, content json.RawMessage) (domain.NotebookPage, error) {
+func (r *PageRepository) GetIDForUser(ctx context.Context, notebookID string, pageNumber int, userID string) (string, error) {
+	var pageID string
+	err := r.db.QueryRow(ctx, `
+		SELECT p.notebook_page_id
+		FROM notebook_pages p
+		JOIN notebooks n ON n.notebook_id = p.notebook_id
+		WHERE p.notebook_id = $1 AND p.page_number = $2 AND n.user_id = $3`,
+		notebookID, pageNumber, userID,
+	).Scan(&pageID)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	return pageID, nil
+}
+
+func (r *PageRepository) UpdateContentByID(ctx context.Context, pageID string, content json.RawMessage) (domain.NotebookPage, error) {
 	row := r.db.QueryRow(ctx, `
 		UPDATE notebook_pages
-		SET content = $1, edited_at = now()
-		WHERE notebook_id = $2 AND page_number = $3
+		SET content = $2, edited_at = now()
+		WHERE notebook_page_id = $1
 		RETURNING notebook_page_id, notebook_id, page_number, content, created_at, edited_at`,
-		content, notebookID, pageNumber,
+		pageID, content,
 	)
 
 	var page domain.NotebookPage

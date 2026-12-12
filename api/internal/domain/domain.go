@@ -26,3 +26,14 @@ type NotebookPage struct {
 	CreatedAt  time.Time
 	EditedAt   time.Time
 }
+
+type Image struct {
+	ID             string
+	NotebookID     string
+	NotebookPageID string
+	ContentType    string
+	ByteSize       int64
+	S3Key          string
+	CreatedAt      time.Time
+	DeletedAt      *time.Time
+}

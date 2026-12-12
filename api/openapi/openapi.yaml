@@ -115,6 +115,108 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /notebooks/{notebookID}/pages/{pageNumber}/images:
+    post:
+      operationId: uploadNotebookImage
+      summary: Upload an image for a notebook page
+      parameters:
+        - name: notebookID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Image uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadImageResponse"
+        "400":
+          description: Invalid image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Notebook page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Image too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID}:
+    patch:
+      operationId: updateNotebookImageState
+      summary: Mark an image as deleted or restored
+      parameters:
+        - name: notebookID
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: imageID
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateImageStateRequest"
+      responses:
+        "204":
+          description: Image state updated
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Image not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Error:
@@ -183,3 +285,23 @@ components:
         edited_at:
           type: string
           format: date-time
+    UploadImageResponse:
+      type: object
+      required: [image_id, url, content_type, byte_size]
+      properties:
+        image_id:
+          type: string
+        url:
+          type: string
+          format: uri
+        content_type:
+          type: string
+        byte_size:
+          type: integer
+          format: int64
+    UpdateImageStateRequest:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean

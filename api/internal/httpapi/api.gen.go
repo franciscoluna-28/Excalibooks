@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // CreateNotebookRequest defines model for CreateNotebookRequest.
@@ -55,9 +56,27 @@ type PageMeta struct {
 	PageNumber     int       `json:"page_number"`
 }
 
+// UpdateImageStateRequest defines model for UpdateImageStateRequest.
+type UpdateImageStateRequest struct {
+	Deleted bool `json:"deleted"`
+}
+
 // UpdatePageRequest defines model for UpdatePageRequest.
 type UpdatePageRequest struct {
 	Content map[string]any `json:"content"`
+}
+
+// UploadImageResponse defines model for UploadImageResponse.
+type UploadImageResponse struct {
+	ByteSize    int64  `json:"byte_size"`
+	ContentType string `json:"content_type"`
+	ImageId     string `json:"image_id"`
+	Url         string `json:"url"`
+}
+
+// UploadNotebookImageMultipartBody defines body for UploadNotebookImage for multipart/form-data ContentType.
+type UploadNotebookImageMultipartBody struct {
+	File openapi_types.File `json:"file"`
 }
 
 // CreateNotebookJSONRequestBody defines body for CreateNotebook for application/json ContentType.
@@ -65,6 +84,12 @@ type CreateNotebookJSONRequestBody = CreateNotebookRequest
 
 // UpdateNotebookPageJSONRequestBody defines body for UpdateNotebookPage for application/json ContentType.
 type UpdateNotebookPageJSONRequestBody = UpdatePageRequest
+
+// UploadNotebookImageMultipartRequestBody defines body for UploadNotebookImage for multipart/form-data ContentType.
+type UploadNotebookImageMultipartRequestBody UploadNotebookImageMultipartBody
+
+// UpdateNotebookImageStateJSONRequestBody defines body for UpdateNotebookImageState for application/json ContentType.
+type UpdateNotebookImageStateJSONRequestBody = UpdateImageStateRequest
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -177,6 +202,27 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /notebooks/{notebookID}/pages/{pageNumber} (the `UpdateNotebookPage` operationId).
 	UpdateNotebookPage(ctx context.Context, notebookID string, pageNumber int, body UpdateNotebookPageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadNotebookImageWithBody Upload an image for a notebook page
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /notebooks/{notebookID}/pages/{pageNumber}/images (the `UploadNotebookImage` operationId).
+	UploadNotebookImageWithBody(ctx context.Context, notebookID string, pageNumber int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateNotebookImageStateWithBody Mark an image as deleted or restored
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+	UpdateNotebookImageStateWithBody(ctx context.Context, notebookID string, pageNumber int, imageID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateNotebookImageState Mark an image as deleted or restored
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+	UpdateNotebookImageState(ctx context.Context, notebookID string, pageNumber int, imageID string, body UpdateNotebookImageStateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetMe Return the current user
@@ -267,6 +313,57 @@ func (c *Client) UpdateNotebookPageWithBody(ctx context.Context, notebookID stri
 // Corresponds with PUT /notebooks/{notebookID}/pages/{pageNumber} (the `UpdateNotebookPage` operationId).
 func (c *Client) UpdateNotebookPage(ctx context.Context, notebookID string, pageNumber int, body UpdateNotebookPageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateNotebookPageRequest(c.Server, notebookID, pageNumber, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UploadNotebookImageWithBody Upload an image for a notebook page
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /notebooks/{notebookID}/pages/{pageNumber}/images (the `UploadNotebookImage` operationId).
+func (c *Client) UploadNotebookImageWithBody(ctx context.Context, notebookID string, pageNumber int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadNotebookImageRequestWithBody(c.Server, notebookID, pageNumber, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateNotebookImageStateWithBody Mark an image as deleted or restored
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+func (c *Client) UpdateNotebookImageStateWithBody(ctx context.Context, notebookID string, pageNumber int, imageID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateNotebookImageStateRequestWithBody(c.Server, notebookID, pageNumber, imageID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateNotebookImageState Mark an image as deleted or restored
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+func (c *Client) UpdateNotebookImageState(ctx context.Context, notebookID string, pageNumber int, imageID string, body UpdateNotebookImageStateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateNotebookImageStateRequest(c.Server, notebookID, pageNumber, imageID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -439,6 +536,110 @@ func NewUpdateNotebookPageRequestWithBody(server string, notebookID string, page
 	return req, nil
 }
 
+// NewUploadNotebookImageRequestWithBody constructs an http.Request for the UploadNotebookImage method, with any body, and a specified content type
+func NewUploadNotebookImageRequestWithBody(server string, notebookID string, pageNumber int, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "notebookID", notebookID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pageNumber", pageNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/notebooks/" + pathParam0 + "/pages/" + pathParam1 + "/images"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUpdateNotebookImageStateRequest calls the generic UpdateNotebookImageState builder with application/json body
+func NewUpdateNotebookImageStateRequest(server string, notebookID string, pageNumber int, imageID string, body UpdateNotebookImageStateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateNotebookImageStateRequestWithBody(server, notebookID, pageNumber, imageID, "application/json", bodyReader)
+}
+
+// NewUpdateNotebookImageStateRequestWithBody constructs an http.Request for the UpdateNotebookImageState method, with any body, and a specified content type
+func NewUpdateNotebookImageStateRequestWithBody(server string, notebookID string, pageNumber int, imageID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "notebookID", notebookID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pageNumber", pageNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "imageID", imageID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/notebooks/" + pathParam0 + "/pages/" + pathParam1 + "/images/" + pathParam2
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -524,6 +725,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /notebooks/{notebookID}/pages/{pageNumber} (the `UpdateNotebookPage` operationId).
 	UpdateNotebookPageWithResponse(ctx context.Context, notebookID string, pageNumber int, body UpdateNotebookPageJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateNotebookPageResponse, error)
+
+	// UploadNotebookImageWithBodyWithResponse Upload an image for a notebook page
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /notebooks/{notebookID}/pages/{pageNumber}/images (the `UploadNotebookImage` operationId).
+	UploadNotebookImageWithBodyWithResponse(ctx context.Context, notebookID string, pageNumber int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadNotebookImageResponse, error)
+
+	// UpdateNotebookImageStateWithBodyWithResponse Mark an image as deleted or restored
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+	UpdateNotebookImageStateWithBodyWithResponse(ctx context.Context, notebookID string, pageNumber int, imageID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateNotebookImageStateResponse, error)
+
+	// UpdateNotebookImageStateWithResponse Mark an image as deleted or restored
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+	UpdateNotebookImageStateWithResponse(ctx context.Context, notebookID string, pageNumber int, imageID string, body UpdateNotebookImageStateJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateNotebookImageStateResponse, error)
 }
 
 type GetMeResponse struct {
@@ -725,6 +947,123 @@ func (r UpdateNotebookPageResponse) ContentType() string {
 	return ""
 }
 
+type UploadNotebookImageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UploadImageResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Error
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UploadNotebookImageResponse) GetJSON200() *UploadImageResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UploadNotebookImageResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UploadNotebookImageResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r UploadNotebookImageResponse) GetJSON413() *Error {
+	return r.JSON413
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r UploadNotebookImageResponse) GetJSON502() *Error {
+	return r.JSON502
+}
+
+// GetBody returns the raw response body bytes
+func (r UploadNotebookImageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadNotebookImageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadNotebookImageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UploadNotebookImageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateNotebookImageStateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateNotebookImageStateResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateNotebookImageStateResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateNotebookImageStateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateNotebookImageStateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateNotebookImageStateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateNotebookImageStateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetMeWithResponse Return the current user
 //
 // Returns a wrapper object for the known response body format(s).
@@ -801,6 +1140,45 @@ func (c *ClientWithResponses) UpdateNotebookPageWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseUpdateNotebookPageResponse(rsp)
+}
+
+// UploadNotebookImageWithBodyWithResponse Upload an image for a notebook page
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /notebooks/{notebookID}/pages/{pageNumber}/images (the `UploadNotebookImage` operationId).
+func (c *ClientWithResponses) UploadNotebookImageWithBodyWithResponse(ctx context.Context, notebookID string, pageNumber int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadNotebookImageResponse, error) {
+	rsp, err := c.UploadNotebookImageWithBody(ctx, notebookID, pageNumber, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadNotebookImageResponse(rsp)
+}
+
+// UpdateNotebookImageStateWithBodyWithResponse Mark an image as deleted or restored
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+func (c *ClientWithResponses) UpdateNotebookImageStateWithBodyWithResponse(ctx context.Context, notebookID string, pageNumber int, imageID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateNotebookImageStateResponse, error) {
+	rsp, err := c.UpdateNotebookImageStateWithBody(ctx, notebookID, pageNumber, imageID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateNotebookImageStateResponse(rsp)
+}
+
+// UpdateNotebookImageStateWithResponse Mark an image as deleted or restored
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID} (the `UpdateNotebookImageState` operationId).
+func (c *ClientWithResponses) UpdateNotebookImageStateWithResponse(ctx context.Context, notebookID string, pageNumber int, imageID string, body UpdateNotebookImageStateJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateNotebookImageStateResponse, error) {
+	rsp, err := c.UpdateNotebookImageState(ctx, notebookID, pageNumber, imageID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateNotebookImageStateResponse(rsp)
 }
 
 // ParseGetMeResponse parses an HTTP response from a GetMeWithResponse call
@@ -942,6 +1320,96 @@ func ParseUpdateNotebookPageResponse(rsp *http.Response) (*UpdateNotebookPageRes
 	return response, nil
 }
 
+// ParseUploadNotebookImageResponse parses an HTTP response from a UploadNotebookImageWithResponse call
+func ParseUploadNotebookImageResponse(rsp *http.Response) (*UploadNotebookImageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadNotebookImageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UploadImageResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateNotebookImageStateResponse parses an HTTP response from a UpdateNotebookImageStateWithResponse call
+func ParseUpdateNotebookImageStateResponse(rsp *http.Response) (*UpdateNotebookImageStateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateNotebookImageStateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetMe Return the current user
@@ -956,6 +1424,12 @@ type ServerInterface interface {
 	// UpdateNotebookPage Update the content of a notebook page
 	// (PUT /notebooks/{notebookID}/pages/{pageNumber})
 	UpdateNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int)
+	// UploadNotebookImage Upload an image for a notebook page
+	// (POST /notebooks/{notebookID}/pages/{pageNumber}/images)
+	UploadNotebookImage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int)
+	// UpdateNotebookImageState Mark an image as deleted or restored
+	// (PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID})
+	UpdateNotebookImageState(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int, imageID string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -982,6 +1456,18 @@ func (_ Unimplemented) GetNotebookPage(w http.ResponseWriter, r *http.Request, n
 // UpdateNotebookPage Update the content of a notebook page
 // (PUT /notebooks/{notebookID}/pages/{pageNumber})
 func (_ Unimplemented) UpdateNotebookPage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UploadNotebookImage Upload an image for a notebook page
+// (POST /notebooks/{notebookID}/pages/{pageNumber}/images)
+func (_ Unimplemented) UploadNotebookImage(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateNotebookImageState Mark an image as deleted or restored
+// (PATCH /notebooks/{notebookID}/pages/{pageNumber}/images/{imageID})
+func (_ Unimplemented) UpdateNotebookImageState(w http.ResponseWriter, r *http.Request, notebookID string, pageNumber int, imageID string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1083,6 +1569,85 @@ func (siw *ServerInterfaceWrapper) UpdateNotebookPage(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateNotebookPage(w, r, notebookID, pageNumber)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadNotebookImage operation middleware
+func (siw *ServerInterfaceWrapper) UploadNotebookImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "notebookID" -------------
+	var notebookID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "notebookID", chi.URLParam(r, "notebookID"), &notebookID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "notebookID", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pageNumber" -------------
+	var pageNumber int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pageNumber", chi.URLParam(r, "pageNumber"), &pageNumber, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageNumber", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadNotebookImage(w, r, notebookID, pageNumber)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateNotebookImageState operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNotebookImageState(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "notebookID" -------------
+	var notebookID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "notebookID", chi.URLParam(r, "notebookID"), &notebookID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "notebookID", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pageNumber" -------------
+	var pageNumber int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pageNumber", chi.URLParam(r, "pageNumber"), &pageNumber, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageNumber", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "imageID" -------------
+	var imageID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "imageID", chi.URLParam(r, "imageID"), &imageID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "imageID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateNotebookImageState(w, r, notebookID, pageNumber, imageID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1217,6 +1782,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/notebooks/{notebookID}/pages/{pageNumber}", wrapper.UpdateNotebookPage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/notebooks/{notebookID}/pages/{pageNumber}/images", wrapper.UploadNotebookImage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/notebooks/{notebookID}/pages/{pageNumber}/images/{imageID}", wrapper.UpdateNotebookImageState)
 	})
 
 	return r
