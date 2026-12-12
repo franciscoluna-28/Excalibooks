@@ -9,14 +9,28 @@ export type Me = components["schemas"]["Me"];
 export type Notebook = components["schemas"]["Notebook"];
 export type NotebookPage = components["schemas"]["NotebookPage"];
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+function errorMessage(error: unknown, response: Response): string {
+  const message = (error as { error?: string } | undefined)?.error;
+  return message ?? `Request failed (${response.status})`;
+}
+
 function assertOk<T>(
   data: T | undefined,
   error: unknown,
   response: Response,
 ): T {
   if (!response.ok || data === undefined) {
-    const message = (error as { error?: string } | undefined)?.error;
-    throw new Error(message ?? `Request failed (${response.status})`);
+    throw new ApiError(response.status, errorMessage(error, response));
   }
   return data;
 }
@@ -81,4 +95,54 @@ export function useUpdateNotebookPage(notebookID: string, pageNumber: number) {
       });
     },
   });
+}
+
+export type UploadImageResponse = components["schemas"]["UploadImageResponse"];
+
+export async function uploadNotebookImage(
+  notebookID: string,
+  pageNumber: number,
+  file: Blob,
+  filename: string,
+): Promise<UploadImageResponse> {
+  const formData = new FormData();
+  formData.append("file", file, filename);
+
+  const response = await fetch(
+    `/api/notebooks/${encodeURIComponent(notebookID)}/pages/${pageNumber}/images`,
+    { method: "POST", body: formData },
+  );
+  const payload = (await response.json().catch(() => null)) as
+    | UploadImageResponse
+    | { error?: string }
+    | null;
+
+  if (!response.ok) {
+    const message = (payload as { error?: string } | null)?.error;
+    throw new ApiError(
+      response.status,
+      message ?? `Image upload failed (${response.status})`,
+    );
+  }
+
+  return payload as UploadImageResponse;
+}
+
+export async function setNotebookImageDeleted(
+  notebookID: string,
+  pageNumber: number,
+  imageID: string,
+  deleted: boolean,
+): Promise<void> {
+  const { error, response } = await api.PATCH(
+    "/notebooks/{notebookID}/pages/{pageNumber}/images/{imageID}",
+    {
+      params: { path: { notebookID, pageNumber, imageID } },
+      body: { deleted },
+    },
+  );
+
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessage(error, response));
+  }
 }
