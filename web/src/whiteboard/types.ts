@@ -135,6 +135,7 @@ export interface PageDoc {
   version: 1;
   notebookId: string;
   pageNumber: number;
+  name?: string;
   size: PageSize;
   background: string;
   elements: SceneElement[];

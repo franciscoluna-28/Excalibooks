@@ -49,6 +49,7 @@ interface PageDoc {
   version: 1;
   notebookId: string;
   pageNumber: number;
+  name?: string; // optional; blank falls back to "Page N"
   size: { width: number; height: number };
   background: string;
   elements: SceneElement[]; // array order is z-order
@@ -93,6 +94,15 @@ Variants:
 - `TextElement` — `text`, `fontFamily` (`virgil`/`sans`/`mono`), `fontSize`,
   `lineHeight`.
 - `ImageElement` — `assetId`, `naturalWidth`, `naturalHeight`.
+
+## Page names
+
+A page has an optional `name`. Names are trimmed; an empty or whitespace-only
+name is treated as unset and displayed as `Page ${pageNumber}`. The
+`normalizePageName` and `getPageLabel` helpers implement this rule. Names are
+saved with the page document, are not part of element history, and do not
+affect page identity or order. Adding the optional field is backward compatible,
+so the page schema version stays `1`.
 
 ## Invariants
 

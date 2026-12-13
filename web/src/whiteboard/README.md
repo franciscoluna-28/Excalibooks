@@ -75,10 +75,11 @@ Public methods:
 `/experiment` is the harness:
 
 - two literal pages per spread
+- editable page titles above each page; blank titles display `Page N`
 - Back/Next navigation
-- shadcn toolbar with select, hand, rectangle, diamond, ellipse, arrow, line,
-  freedraw, text, image, eraser, undo, redo, zoom out, zoom in, and fit
-- active-page zoom percentage in the bottom-left; click it to fit the page
+- pencil-first toolbar with pencil, eraser, hand, select, image, send to back,
+  bring to front, undo, redo, zoom out, and zoom in
+- active-page zoom percentage in the bottom-left as a read-only indicator
 - IndexedDB persistence
 - no API calls
 

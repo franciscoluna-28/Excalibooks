@@ -4,8 +4,10 @@ import type {
   NotebookMeta,
   PageDoc,
   PageSize,
+  Tool,
 } from "./types";
 
+export const DEFAULT_TOOL: Tool = "freedraw";
 export const PAGE_COUNT = 200;
 export const PAGE_SIZE: PageSize = { width: 1200, height: 1800 };
 export const DEFAULT_BACKGROUND = "#ffffff";
@@ -17,6 +19,7 @@ export const DEFAULT_LINE_HEIGHT = 1.25;
 export const DEFAULT_STROKE_WIDTH = 1.5;
 export const DEFAULT_ROUGHNESS = 1;
 export const MIN_ELEMENT_SIZE = 2;
+export const PAGE_NAME_MAX_LENGTH = 120;
 export const MAX_ZOOM = 8;
 export const FIT_PADDING = 24;
 export const SAVE_DEBOUNCE_MS = 500;
@@ -68,6 +71,19 @@ export function createPageDoc(
     updatedAt: nowIso(),
     ...overrides,
   };
+}
+
+export function normalizePageName(
+  name: string | null | undefined,
+): string | undefined {
+  const trimmed = name?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+export function getPageLabel(
+  page: Pick<PageDoc, "pageNumber" | "name">,
+): string {
+  return normalizePageName(page.name) ?? `Page ${page.pageNumber}`;
 }
 
 export function createElementBase(

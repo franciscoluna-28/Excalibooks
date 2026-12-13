@@ -4,13 +4,16 @@ import { useEffect, useRef, useState } from "react";
 
 import { PageCanvas } from "@/components/whiteboard/PageCanvas";
 import { PageNav } from "@/components/whiteboard/PageNav";
+import { PageTitle } from "@/components/whiteboard/PageTitle";
 import { Toolbar } from "@/components/whiteboard/Toolbar";
 import { cn } from "@/lib/utils";
 import { putAssetUrl } from "@/whiteboard/assets";
 import {
   createNotebookMeta,
   createPageDoc,
+  DEFAULT_TOOL,
   makeId,
+  normalizePageName,
   nowIso,
   SAVE_DEBOUNCE_MS,
 } from "@/whiteboard/defaults";
@@ -169,6 +172,27 @@ export function ExperimentView() {
     scheduleSave(updated);
   };
 
+  const handleRenamePage = (pageNumber: number, rawName: string) => {
+    const current = pagesRef.current[pageNumber];
+    if (!current) {
+      return;
+    }
+    const name = normalizePageName(rawName);
+    if (name === normalizePageName(current.name)) {
+      return;
+    }
+    const updated: PageDoc = { ...current, updatedAt: nowIso() };
+    if (name) {
+      updated.name = name;
+    } else {
+      delete updated.name;
+    }
+    const nextPages = { ...pagesRef.current, [pageNumber]: updated };
+    pagesRef.current = nextPages;
+    setPages(nextPages);
+    scheduleSave(updated);
+  };
+
   const handleReady = (pageNumber: number, engine: WhiteboardEngine | null) => {
     if (engine) {
       engines.current.set(pageNumber, engine);
@@ -306,22 +330,29 @@ export function ExperimentView() {
             }
             const active = pageNumber === activePageNumber;
             return (
-              <div
-                key={pageNumber}
-                className={cn(
-                  "relative aspect-[2/3] h-[min(72vh,760px)] min-h-[420px] overflow-hidden rounded-xl border bg-white shadow-sm",
-                  active && "ring-2 ring-[#6965db]/40",
-                )}
-              >
-                <PageCanvas
-                  page={page}
+              <div key={pageNumber} className="flex flex-col gap-2">
+                <PageTitle
+                  pageNumber={pageNumber}
+                  name={page.name}
                   active={active}
-                  tool={tool}
-                  onActivate={handleActivate}
-                  onCommit={handleCommit}
-                  onToolChange={setTool}
-                  onReady={handleReady}
+                  onRename={handleRenamePage}
                 />
+                <div
+                  className={cn(
+                    "relative aspect-[2/3] h-[min(72vh,760px)] min-h-[420px] overflow-hidden rounded-xl border bg-white shadow-sm",
+                    active && "ring-2 ring-[#6965db]/40",
+                  )}
+                >
+                  <PageCanvas
+                    page={page}
+                    active={active}
+                    tool={tool}
+                    onActivate={handleActivate}
+                    onCommit={handleCommit}
+                    onToolChange={setTool}
+                    onReady={handleReady}
+                  />
+                </div>
               </div>
             );
           })}
