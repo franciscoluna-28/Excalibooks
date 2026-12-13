@@ -8,7 +8,12 @@ import {
   createPageDoc,
 } from "@/whiteboard/defaults";
 import { whiteboardStorage } from "@/whiteboard/storage";
-import type { NotebookMeta, PageDoc, SceneElement } from "@/whiteboard/types";
+import type {
+  AssetRecord,
+  NotebookMeta,
+  PageDoc,
+  SceneElement,
+} from "@/whiteboard/types";
 
 const DB_NAME = "excalibooks-whiteboard";
 const STORES = ["meta", "pages", "assets"] as const;
@@ -46,7 +51,7 @@ async function clearDatabase(): Promise<void> {
 }
 
 async function writeRaw(
-  store: "meta" | "pages",
+  store: "meta" | "pages" | "assets",
   value: unknown,
   key: IDBValidKey,
 ): Promise<void> {
@@ -59,6 +64,22 @@ async function writeRaw(
       reject(transaction.error ?? new Error("Could not write test record"));
   });
   database.close();
+}
+
+async function readRaw(
+  store: "meta" | "pages" | "assets",
+  key: IDBValidKey,
+): Promise<unknown> {
+  const database = await openRawDatabase();
+  const value = await new Promise<unknown>((resolve, reject) => {
+    const transaction = database.transaction(store, "readonly");
+    const request = transaction.objectStore(store).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () =>
+      reject(request.error ?? new Error("Could not read test record"));
+  });
+  database.close();
+  return value;
 }
 
 function rectangleElement(): SceneElement {
@@ -100,6 +121,54 @@ describe("IndexedDbStorage", () => {
     expect(await whiteboardStorage.loadPage(notebook.id, 3)).toBeNull();
   });
 
+  it("isolates pages from different notebooks at the same page number", async () => {
+    const first = createPageDoc("notebook-a", 1, { name: "A" });
+    const second = createPageDoc("notebook-b", 1, { name: "B" });
+
+    first.elements.push(rectangleElement());
+
+    await whiteboardStorage.savePage(first);
+    await whiteboardStorage.savePage(second);
+
+    const loadedFirst = await whiteboardStorage.loadPage("notebook-a", 1);
+    const loadedSecond = await whiteboardStorage.loadPage("notebook-b", 1);
+
+    expect(loadedFirst?.name).toBe("A");
+    expect(loadedFirst?.elements).toHaveLength(1);
+    expect(loadedSecond?.name).toBe("B");
+    expect(loadedSecond?.elements).toHaveLength(0);
+  });
+
+  it("overwrites existing notebook and page records", async () => {
+    const notebook = createNotebookMeta({ title: "First" });
+    const page = createPageDoc(notebook.id, 1, { name: "Draft" });
+
+    await whiteboardStorage.saveNotebook(notebook);
+    await whiteboardStorage.savePage(page);
+
+    const renamedNotebook: NotebookMeta = {
+      ...notebook,
+      title: "Second",
+    };
+    const renamedPage: PageDoc = {
+      ...page,
+      name: "Final",
+    };
+    renamedPage.elements = [rectangleElement()];
+
+    await whiteboardStorage.saveNotebook(renamedNotebook);
+    await whiteboardStorage.savePage(renamedPage);
+
+    expect((await whiteboardStorage.loadNotebook())?.title).toBe("Second");
+    const loadedPage = await whiteboardStorage.loadPage(notebook.id, 1);
+    expect(loadedPage?.name).toBe("Final");
+    expect(loadedPage?.elements).toHaveLength(1);
+  });
+
+  it("returns null when no notebook has been stored", async () => {
+    expect(await whiteboardStorage.loadNotebook()).toBeNull();
+  });
+
   it("persists assets and rejects unsupported schema versions", async () => {
     const bytes = new Uint8Array([1, 2, 3, 255]);
     await whiteboardStorage.putAsset(
@@ -133,5 +202,23 @@ describe("IndexedDbStorage", () => {
 
     expect(await whiteboardStorage.loadNotebook()).toBeNull();
     expect(await whiteboardStorage.loadPage("bad-book", 1)).toBeNull();
+  });
+
+  it("records an asset MIME fallback when the blob has no type", async () => {
+    const bytes = new Uint8Array([9, 8, 7]);
+    const blob = new Blob([bytes]);
+
+    await whiteboardStorage.putAsset("asset-without-type", blob);
+
+    const record = (await readRaw(
+      "assets",
+      "asset-without-type",
+    )) as AssetRecord;
+
+    expect(record.id).toBe("asset-without-type");
+    expect(record.mimeType).toBe("application/octet-stream");
+    expect(record.blob.type).toBe("");
+    expect(new Uint8Array(await record.blob.arrayBuffer())).toEqual(bytes);
+    expect(new Date(record.createdAt).toISOString()).toBe(record.createdAt);
   });
 });

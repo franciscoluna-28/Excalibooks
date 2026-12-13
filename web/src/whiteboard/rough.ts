@@ -1,6 +1,7 @@
 import rough from "roughjs";
 import type { Drawable, OpSet, Options } from "roughjs/bin/core";
 
+import { APP_DEFAULTS } from "./defaults";
 import type {
   ElementBase,
   LinearElement,
@@ -32,10 +33,10 @@ const drawableCache = new Map<string, Drawable | Drawable[]>();
 
 function dashFor(style: StrokeStyle): number[] | undefined {
   if (style === "dashed") {
-    return [10, 8];
+    return [...APP_DEFAULTS.element.strokeDash.dashed];
   }
   if (style === "dotted") {
-    return [2, 5];
+    return [...APP_DEFAULTS.element.strokeDash.dotted];
   }
   return undefined;
 }

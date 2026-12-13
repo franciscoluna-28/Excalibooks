@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  APP_DEFAULTS,
   createElementBase,
   createNotebookMeta,
   createPageDoc,
   getPageLabel,
+  makeId,
   normalizePageName,
-  PAGE_COUNT,
-  PAGE_SIZE,
+  nowIso,
+  toolToElementType,
 } from "@/whiteboard/defaults";
-import type { SceneElement } from "@/whiteboard/types";
+import type { ElementType, SceneElement, Tool } from "@/whiteboard/types";
 
 describe("whiteboard defaults and naming", () => {
   it("normalizes page names and falls back to the page number", () => {
@@ -28,8 +30,10 @@ describe("whiteboard defaults and naming", () => {
 
     expect(meta.schema).toBe("excalibooks.notebook");
     expect(meta.version).toBe(1);
-    expect(meta.pageCount).toBe(PAGE_COUNT);
-    expect(meta.pageSize).toEqual(PAGE_SIZE);
+    expect(meta.id).toBe(APP_DEFAULTS.persistence.localNotebookId);
+    expect(meta.title).toBe("Untitled notebook");
+    expect(meta.pageCount).toBe(APP_DEFAULTS.page.count);
+    expect(meta.pageSize).toEqual(APP_DEFAULTS.page.size);
     expect(meta.spreadIndex).toBe(0);
     expect(meta.activePageNumber).toBe(1);
 
@@ -50,6 +54,165 @@ describe("whiteboard defaults and naming", () => {
 
     expect(firstElement.id).not.toBe(secondElement.id);
     expect(firstElement.seed).toBeGreaterThanOrEqual(0);
-    expect(firstElement.seed).toBeLessThan(2_147_483_647);
+    expect(firstElement.seed).toBeLessThan(APP_DEFAULTS.element.maxSeed);
+  });
+
+  it("applies notebook and page overrides over defaults", () => {
+    const pageSize = { width: 800, height: 1000 };
+    const meta = createNotebookMeta({
+      id: "custom-notebook",
+      title: "Custom",
+      pageCount: 10,
+      pageSize,
+      spreadIndex: 3,
+      activePageNumber: 6,
+    });
+
+    expect(meta.id).toBe("custom-notebook");
+    expect(meta.title).toBe("Custom");
+    expect(meta.pageCount).toBe(10);
+    expect(meta.pageSize).toBe(pageSize);
+    expect(meta.spreadIndex).toBe(3);
+    expect(meta.activePageNumber).toBe(6);
+
+    const elements: SceneElement[] = [];
+    const page = createPageDoc("custom-notebook", 6, {
+      name: "Notes",
+      elements,
+      background: "#fafafa",
+    });
+
+    expect(page.notebookId).toBe("custom-notebook");
+    expect(page.pageNumber).toBe(6);
+    expect(page.name).toBe("Notes");
+    expect(page.elements).toBe(elements);
+    expect(page.background).toBe("#fafafa");
+    expect(page.size).toEqual(APP_DEFAULTS.page.size);
+  });
+
+  it("exposes the grouped behavioral defaults", () => {
+    expect(APP_DEFAULTS.page.background).toBe("#ffffff");
+    expect(APP_DEFAULTS.page.nameMaxLength).toBe(120);
+    expect(APP_DEFAULTS.element.ink).toBe("#1e1e1e");
+    expect(APP_DEFAULTS.element.font).toEqual({
+      family: "Virgil",
+      size: 20,
+      lineHeight: 1.25,
+    });
+    expect(APP_DEFAULTS.element.strokeDash).toEqual({
+      dashed: [10, 8],
+      dotted: [2, 5],
+    });
+    expect(APP_DEFAULTS.transformer.borderDash).toEqual([8, 4]);
+    expect(APP_DEFAULTS.persistence.saveDebounceMs).toBe(500);
+    expect(APP_DEFAULTS.notebook.saveDebounceMs).toBe(900);
+    expect(APP_DEFAULTS.uploads.maxConcurrent).toBe(10);
+    expect(APP_DEFAULTS.history.maxSnapshots).toBe(80);
+  });
+
+  it("copies page size into documents instead of sharing the defaults object", () => {
+    const meta = createNotebookMeta();
+    const page = createPageDoc("book", 1);
+
+    expect(meta.pageSize).not.toBe(APP_DEFAULTS.page.size);
+    expect(page.size).not.toBe(APP_DEFAULTS.page.size);
+
+    meta.pageSize.width = 1;
+    page.size.height = 2;
+
+    expect(APP_DEFAULTS.page.size).toEqual({ width: 1200, height: 1800 });
+  });
+
+  it("creates element bases with shared styles and override support", () => {
+    const element = createElementBase("rectangle", {
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+      strokeColor: "#ff0000",
+      backgroundColor: "#00ff00",
+      fillStyle: "solid",
+      strokeStyle: "dashed",
+      strokeWidth: 4,
+      roughness: 2,
+      opacity: 0.5,
+      angle: Math.PI / 4,
+    });
+
+    expect(element.type).toBe("rectangle");
+    expect(element).toMatchObject({
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+      strokeColor: "#ff0000",
+      backgroundColor: "#00ff00",
+      fillStyle: "solid",
+      strokeStyle: "dashed",
+      strokeWidth: 4,
+      roughness: 2,
+      opacity: 0.5,
+      angle: Math.PI / 4,
+    });
+    expect(element.createdAt).toBe(element.updatedAt);
+  });
+
+  it("maps drawing tools to element types and rejects non-drawing tools", () => {
+    const cases: Array<[Tool, ElementType | null]> = [
+      ["rectangle", "rectangle"],
+      ["diamond", "diamond"],
+      ["ellipse", "ellipse"],
+      ["line", "line"],
+      ["arrow", "arrow"],
+      ["freedraw", "freedraw"],
+      ["text", "text"],
+      ["select", null],
+      ["hand", null],
+      ["image", null],
+      ["eraser", null],
+    ];
+
+    for (const [tool, expected] of cases) {
+      expect(toolToElementType(tool)).toBe(expected);
+    }
+  });
+
+  it("generates unique ids with the platform UUID when available", () => {
+    const first = makeId();
+    const second = makeId();
+
+    expect(first).not.toBe(second);
+    expect(first).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+  });
+
+  it("falls back to a time-and-random id when crypto.randomUUID is missing", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    if (!descriptor) {
+      throw new Error("Expected a global crypto object");
+    }
+
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: {},
+    });
+
+    try {
+      const first = makeId();
+      const second = makeId();
+
+      expect(first).toMatch(/^id-/);
+      expect(second).toMatch(/^id-/);
+      expect(first).not.toBe(second);
+    } finally {
+      Object.defineProperty(globalThis, "crypto", descriptor);
+    }
+  });
+
+  it("returns a parseable ISO timestamp", () => {
+    const iso = nowIso();
+
+    expect(new Date(iso).toISOString()).toBe(iso);
   });
 });

@@ -1,6 +1,5 @@
+import { APP_DEFAULTS } from "./defaults";
 import type { SceneElement } from "./types";
-
-const MAX_HISTORY = 80;
 
 export interface SpreadSnapshot {
   activePageNumber: number;
@@ -46,7 +45,7 @@ export class SpreadHistory {
 
   push(snapshot: SpreadSnapshot): void {
     this.past.push(cloneSpreadSnapshot(snapshot));
-    if (this.past.length > MAX_HISTORY) {
+    if (this.past.length > APP_DEFAULTS.history.maxSnapshots) {
       this.past.shift();
     }
     this.future = [];

@@ -9,14 +9,17 @@ import { Toolbar } from "@/components/whiteboard/Toolbar";
 import { cn } from "@/lib/utils";
 import { putAssetUrl } from "@/whiteboard/assets";
 import {
+  APP_DEFAULTS,
   createNotebookMeta,
   createPageDoc,
-  DEFAULT_TOOL,
   makeId,
   normalizePageName,
   nowIso,
-  SAVE_DEBOUNCE_MS,
 } from "@/whiteboard/defaults";
+import {
+  dedupeElementsById,
+  mergeTransferredElements,
+} from "@/whiteboard/elements";
 import type { WhiteboardEngine } from "@/whiteboard/engine";
 import { clamp, clampElementsToPage } from "@/whiteboard/geometry";
 import {
@@ -65,10 +68,18 @@ async function loadSpreadPages(
   const entries = await Promise.all(
     spreadPageNumbers(meta).map(async (pageNumber) => {
       const existing = await whiteboardStorage.loadPage(meta.id, pageNumber);
-      return [
-        pageNumber,
-        existing ?? createPageDoc(meta.id, pageNumber),
-      ] as const;
+      const page = existing ?? createPageDoc(meta.id, pageNumber);
+      const elements = dedupeElementsById(page.elements);
+      if (elements.length === page.elements.length) {
+        return [pageNumber, page] as const;
+      }
+      const repaired: PageDoc = {
+        ...page,
+        elements,
+        updatedAt: nowIso(),
+      };
+      await whiteboardStorage.savePage(repaired);
+      return [pageNumber, repaired] as const;
     }),
   );
   return Object.fromEntries(entries);
@@ -93,7 +104,7 @@ export function ExperimentView() {
   const [meta, setMeta] = useState<NotebookMeta | null>(null);
   const [pages, setPages] = useState<Record<number, PageDoc>>({});
   const [activePageNumber, setActivePageNumber] = useState(1);
-  const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
+  const [tool, setTool] = useState<Tool>(APP_DEFAULTS.defaultTool);
   const [status, setStatus] = useState<SaveStatus>("loading");
   const [transferTargetPage, setTransferTargetPage] = useState<number | null>(
     null,
@@ -188,7 +199,7 @@ export function ExperimentView() {
         .savePage(page)
         .then(() => setStatus("saved"))
         .catch(() => setStatus("error"));
-    }, SAVE_DEBOUNCE_MS);
+    }, APP_DEFAULTS.persistence.saveDebounceMs);
     saveTimers.current.set(page.pageNumber, timer);
   };
 
@@ -218,7 +229,7 @@ export function ExperimentView() {
     recordHistory();
     const updated: PageDoc = {
       ...current,
-      elements,
+      elements: dedupeElementsById(elements),
       updatedAt: nowIso(),
     };
     const nextPages = { ...pagesRef.current, [pageNumber]: updated };
@@ -286,7 +297,7 @@ export function ExperimentView() {
       }
       nextPages[pageNumber] = {
         ...current,
-        elements: cloneElements(snapshot.pages[pageNumber]),
+        elements: dedupeElementsById(cloneElements(snapshot.pages[pageNumber])),
         updatedAt: nowIso(),
       };
     }
@@ -396,7 +407,10 @@ export function ExperimentView() {
     const sourceElements = sourcePage.elements.filter(
       (element) => !ids.has(element.id),
     );
-    const targetElements = [...targetPage.elements, ...transferred];
+    const targetElements = mergeTransferredElements(
+      targetPage.elements,
+      transferred,
+    );
 
     recordHistory();
     const updatedAt = nowIso();

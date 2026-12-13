@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { createElementBase } from "@/whiteboard/defaults";
-import { SpreadHistory, type SpreadSnapshot } from "@/whiteboard/history";
+import { APP_DEFAULTS, createElementBase } from "@/whiteboard/defaults";
+import {
+  cloneElements,
+  cloneSpreadSnapshot,
+  SpreadHistory,
+  type SpreadSnapshot,
+} from "@/whiteboard/history";
 import type { FreedrawElement, SceneElement } from "@/whiteboard/types";
 
 function stroke(id: string, x = 10): FreedrawElement {
@@ -45,6 +50,18 @@ describe("SpreadHistory", () => {
     expect(redone?.pages[2]).toHaveLength(1);
   });
 
+  it("returns null and leaves state intact when there is nothing to restore", () => {
+    const history = new SpreadHistory();
+    const current = snapshot(1, { 1: [], 2: [] });
+
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+    expect(history.undo(current)).toBeNull();
+    expect(history.redo(current)).toBeNull();
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+  });
+
   it("deep-clones snapshots so later mutations cannot rewrite history", () => {
     const history = new SpreadHistory();
     const initial = snapshot(1, { 1: [stroke("a")], 2: [] });
@@ -63,7 +80,25 @@ describe("SpreadHistory", () => {
     expect(restored).not.toBe(source);
   });
 
-  it("clears redo on a new action and caps undo at 80 snapshots", () => {
+  it("clones the redo snapshot so mutating the current state cannot corrupt it", () => {
+    const history = new SpreadHistory();
+    const before = snapshot(1, { 1: [stroke("a")], 2: [] });
+    const after = snapshot(2, { 1: [], 2: [stroke("b")] });
+
+    history.push(before);
+    history.undo(after);
+
+    (after.pages[2][0] as FreedrawElement).x = 9_999;
+    (after.pages[2][0] as FreedrawElement).points[1].pressure = 1;
+
+    const redone = history.redo(snapshot(1, { 1: [], 2: [] }));
+    const restored = redone?.pages[2][0] as FreedrawElement;
+
+    expect(restored.x).toBe(10);
+    expect(restored.points[1].pressure).toBe(0.7);
+  });
+
+  it("clears redo on a new action and caps undo at the configured limit", () => {
     const history = new SpreadHistory();
     const empty = snapshot(1, { 1: [], 2: [] });
 
@@ -78,7 +113,8 @@ describe("SpreadHistory", () => {
 
     history.clear();
 
-    for (let index = 0; index < 85; index += 1) {
+    const maxSnapshots = APP_DEFAULTS.history.maxSnapshots;
+    for (let index = 0; index < maxSnapshots + 5; index += 1) {
       history.push(snapshot(index + 1, { 1: [], 2: [] }));
     }
 
@@ -92,6 +128,73 @@ describe("SpreadHistory", () => {
       undoCount += 1;
     }
 
-    expect(undoCount).toBe(80);
+    expect(undoCount).toBe(maxSnapshots);
+    expect(current.activePageNumber).toBe(6);
+  });
+
+  it("clears both stacks", () => {
+    const history = new SpreadHistory();
+    const empty = snapshot(1, { 1: [], 2: [] });
+
+    history.push(empty);
+    history.undo(empty);
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(true);
+
+    history.clear();
+
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+    expect(history.undo(empty)).toBeNull();
+    expect(history.redo(empty)).toBeNull();
+  });
+
+  it("clones spread snapshots with numeric-equivalent string keys", () => {
+    const source = {
+      activePageNumber: 2,
+      pages: {
+        "1": [stroke("a")],
+        "2": [stroke("b")],
+      },
+    } as unknown as SpreadSnapshot;
+
+    const clone = cloneSpreadSnapshot(source);
+
+    expect(Object.keys(clone.pages)).toEqual(["1", "2"]);
+    expect(clone.activePageNumber).toBe(2);
+    expect(clone.pages[1]).toHaveLength(1);
+    expect(clone.pages[2]).toHaveLength(1);
+    expect(clone.pages[1]).not.toBe(source.pages[1]);
+    expect(clone.pages[1][0]).not.toBe(source.pages[1][0]);
+  });
+
+  it("falls back to JSON cloning when structuredClone is unavailable", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "structuredClone",
+    );
+    if (!descriptor) {
+      throw new Error("Expected a global structuredClone");
+    }
+
+    Object.defineProperty(globalThis, "structuredClone", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+
+    try {
+      const source: SceneElement[] = [stroke("fallback")];
+      const clone = cloneElements(source);
+
+      expect(clone).toEqual(source);
+      expect(clone).not.toBe(source);
+      expect(clone[0]).not.toBe(source[0]);
+
+      (clone[0] as FreedrawElement).points[0].x = 99;
+      expect((source[0] as FreedrawElement).points[0].x).toBe(0);
+    } finally {
+      Object.defineProperty(globalThis, "structuredClone", descriptor);
+    }
   });
 });

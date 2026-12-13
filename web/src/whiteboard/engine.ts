@@ -1,26 +1,8 @@
 import Konva from "konva";
 import { getStroke } from "perfect-freehand";
 
-import {
-  ACCENT_COLOR,
-  createElementBase,
-  DEFAULT_FONT_SIZE,
-  DEFAULT_LINE_HEIGHT,
-  DEFAULT_TOOL,
-  FIT_PADDING,
-  HAND_FONT_FAMILY,
-  MAX_ZOOM,
-  MIN_ELEMENT_SIZE,
-  nowIso,
-  TRANSFORMER_BORDER_DASH,
-  TRANSFORMER_BORDER_STROKE_WIDTH,
-  TRANSFORMER_HANDLE_CORNER_RADIUS,
-  TRANSFORMER_HANDLE_HIT_SIZE,
-  TRANSFORMER_HANDLE_SIZE,
-  TRANSFORMER_HANDLE_STROKE_WIDTH,
-  TRANSFORMER_PADDING,
-  TRANSFORMER_ROTATION_GAP,
-} from "./defaults";
+import { APP_DEFAULTS, createElementBase, nowIso } from "./defaults";
+import { dedupeElementsById } from "./elements";
 import {
   boundsFromPoints,
   clamp,
@@ -56,6 +38,13 @@ import type {
   Tool,
   TransferDirection,
 } from "./types";
+
+const {
+  canvas: canvasDefaults,
+  element: elementDefaults,
+  transformer: transformerDefaults,
+  defaultTool,
+} = APP_DEFAULTS;
 
 type DrawKind = "shape" | "linear" | "free";
 
@@ -97,7 +86,7 @@ function fontFamily(font: HandFont): string {
   if (font === "mono") {
     return "ui-monospace, SFMono-Regular, Menlo, monospace";
   }
-  return HAND_FONT_FAMILY;
+  return elementDefaults.font.family;
 }
 
 function pointerPressure(event: Konva.KonvaEventObject<PointerEvent>): {
@@ -162,8 +151,8 @@ export class WhiteboardEngine {
     this.container = options.container;
     this.callbacks = options.callbacks;
     this.pageSize = options.page.size;
-    this.elements = cloneElements(options.page.elements);
-    this.tool = options.tool ?? DEFAULT_TOOL;
+    this.elements = dedupeElementsById(cloneElements(options.page.elements));
+    this.tool = options.tool ?? defaultTool;
     this.active = options.active ?? true;
 
     this.container.style.touchAction = "none";
@@ -188,22 +177,24 @@ export class WhiteboardEngine {
       rotateEnabled: true,
       rotateLineVisible: false,
       keepRatio: false,
-      borderStroke: ACCENT_COLOR,
-      borderStrokeWidth: TRANSFORMER_BORDER_STROKE_WIDTH,
-      borderDash: [...TRANSFORMER_BORDER_DASH],
-      anchorStroke: ACCENT_COLOR,
+      borderStroke: transformerDefaults.accentColor,
+      borderStrokeWidth: transformerDefaults.borderStrokeWidth,
+      borderDash: [...transformerDefaults.borderDash],
+      anchorStroke: transformerDefaults.accentColor,
       anchorFill: "#ffffff",
-      anchorSize: TRANSFORMER_HANDLE_SIZE,
-      anchorStrokeWidth: TRANSFORMER_HANDLE_STROKE_WIDTH,
-      anchorCornerRadius: TRANSFORMER_HANDLE_CORNER_RADIUS,
-      padding: TRANSFORMER_PADDING,
+      anchorSize: transformerDefaults.handleSize,
+      anchorStrokeWidth: transformerDefaults.handleStrokeWidth,
+      anchorCornerRadius: transformerDefaults.handleCornerRadius,
+      padding: transformerDefaults.padding,
       ignoreStroke: true,
       anchorStyleFunc: (anchor) => {
-        anchor.hitStrokeWidth(TRANSFORMER_HANDLE_HIT_SIZE / this.cameraScale);
+        anchor.hitStrokeWidth(
+          transformerDefaults.handleHitSize / this.cameraScale,
+        );
         if (anchor.name().includes("rotater")) {
           anchor.setAttrs({
-            fill: ACCENT_COLOR,
-            stroke: ACCENT_COLOR,
+            fill: transformerDefaults.accentColor,
+            stroke: transformerDefaults.accentColor,
             cornerRadius: anchor.width() / 2,
           });
         }
@@ -212,7 +203,7 @@ export class WhiteboardEngine {
         this.clampTransformerBox(oldBox, newBox),
     });
     this.marquee = new Konva.Rect({
-      stroke: ACCENT_COLOR,
+      stroke: transformerDefaults.accentColor,
       strokeWidth: 1,
       dash: [4, 4],
       fill: "rgba(105, 101, 219, 0.08)",
@@ -258,8 +249,8 @@ export class WhiteboardEngine {
     const scale = Math.max(
       0.02,
       Math.min(
-        (width - FIT_PADDING * 2) / this.pageSize.width,
-        (height - FIT_PADDING * 2) / this.pageSize.height,
+        (width - canvasDefaults.fitPadding * 2) / this.pageSize.width,
+        (height - canvasDefaults.fitPadding * 2) / this.pageSize.height,
       ),
     );
     this.fitScale = scale;
@@ -330,7 +321,7 @@ export class WhiteboardEngine {
   }
 
   replaceElements(elements: SceneElement[], selectedIds: string[] = []): void {
-    this.elements = cloneElements(elements);
+    this.elements = dedupeElementsById(cloneElements(elements));
     this.rebuildNodes();
     this.setSelection(selectedIds);
     this.layer.batchDraw();
@@ -1067,7 +1058,7 @@ export class WhiteboardEngine {
       state.kind === "linear" &&
       (element.type === "line" || element.type === "arrow")
     ) {
-      if (distance(state.start, state.last) < MIN_ELEMENT_SIZE) {
+      if (distance(state.start, state.last) < elementDefaults.minSize) {
         this.removeElement(element.id);
         this.layer.batchDraw();
         return;
@@ -1085,8 +1076,8 @@ export class WhiteboardEngine {
       element.type === "ellipse"
     ) {
       if (
-        element.width < MIN_ELEMENT_SIZE &&
-        element.height < MIN_ELEMENT_SIZE
+        element.width < elementDefaults.minSize &&
+        element.height < elementDefaults.minSize
       ) {
         this.removeElement(element.id);
         this.layer.batchDraw();
@@ -1105,14 +1096,14 @@ export class WhiteboardEngine {
         x: point.x,
         y: point.y,
         width: 1,
-        height: DEFAULT_FONT_SIZE * DEFAULT_LINE_HEIGHT,
+        height: elementDefaults.font.size * elementDefaults.font.lineHeight,
         strokeWidth: 0.5,
       }),
       type: "text",
       text: "",
       fontFamily: "virgil",
-      fontSize: DEFAULT_FONT_SIZE,
-      lineHeight: DEFAULT_LINE_HEIGHT,
+      fontSize: elementDefaults.font.size,
+      lineHeight: elementDefaults.font.lineHeight,
     };
     this.elements.push(element);
     this.createNode(element);
@@ -1174,7 +1165,11 @@ export class WhiteboardEngine {
 
   private zoomAt(pointer: Point, factor: number): void {
     const pagePoint = this.screenToPage(pointer);
-    const nextScale = clamp(this.cameraScale * factor, this.fitScale, MAX_ZOOM);
+    const nextScale = clamp(
+      this.cameraScale * factor,
+      this.fitScale,
+      canvasDefaults.maxZoom,
+    );
     this.cameraScale = nextScale;
     this.cameraX = pointer.x - pagePoint.x * nextScale;
     this.cameraY = pointer.y - pagePoint.y * nextScale;
@@ -1219,20 +1214,25 @@ export class WhiteboardEngine {
       .map((id) => this.findElement(id))
       .filter((element): element is SceneElement => Boolean(element));
     const imageOnly = selected.length === 1 && selected[0].type === "image";
-    const padding = imageOnly ? 0 : TRANSFORMER_PADDING / scale;
+    const padding = imageOnly ? 0 : transformerDefaults.padding / scale;
 
-    this.transformer.anchorSize(TRANSFORMER_HANDLE_SIZE / scale);
-    this.transformer.anchorStrokeWidth(TRANSFORMER_HANDLE_STROKE_WIDTH / scale);
-    this.transformer.anchorCornerRadius(
-      TRANSFORMER_HANDLE_CORNER_RADIUS / scale,
+    this.transformer.anchorSize(transformerDefaults.handleSize / scale);
+    this.transformer.anchorStrokeWidth(
+      transformerDefaults.handleStrokeWidth / scale,
     );
-    this.transformer.borderStrokeWidth(TRANSFORMER_BORDER_STROKE_WIDTH / scale);
+    this.transformer.anchorCornerRadius(
+      transformerDefaults.handleCornerRadius / scale,
+    );
+    this.transformer.borderStrokeWidth(
+      transformerDefaults.borderStrokeWidth / scale,
+    );
     this.transformer.borderDash(
-      TRANSFORMER_BORDER_DASH.map((value) => value / scale),
+      transformerDefaults.borderDash.map((value) => value / scale),
     );
     this.transformer.padding(padding);
     this.transformer.rotateAnchorOffset(
-      (TRANSFORMER_ROTATION_GAP + TRANSFORMER_HANDLE_SIZE / 2) / scale,
+      (transformerDefaults.rotationGap + transformerDefaults.handleSize / 2) /
+        scale,
     );
     this.transformer.forceUpdate();
   }
@@ -1748,15 +1748,14 @@ export class WhiteboardEngine {
   }
 
   private removeElement(id: string): void {
-    const index = this.elements.findIndex((element) => element.id === id);
-    if (index >= 0) {
-      this.elements.splice(index, 1);
+    this.elements = this.elements.filter((element) => element.id !== id);
+    const children: Konva.Node[] = this.content.getChildren();
+    for (const node of children) {
+      if (node.getAttr("elementId") === id) {
+        node.destroy();
+      }
     }
-    const node = this.nodes.get(id);
-    if (node) {
-      node.destroy();
-      this.nodes.delete(id);
-    }
+    this.nodes.delete(id);
     this.selection.delete(id);
     this.updateTransformer();
   }
@@ -1766,6 +1765,11 @@ export class WhiteboardEngine {
   }
 
   private commit(reason: Parameters<EngineCallbacks["onCommit"]>[1]): void {
+    const deduped = dedupeElementsById(this.elements);
+    if (deduped.length !== this.elements.length) {
+      this.elements = deduped;
+      this.rebuildNodes();
+    }
     this.callbacks.onCommit(cloneElements(this.elements), reason);
     this.callbacks.onSelectionChange([...this.selection]);
   }

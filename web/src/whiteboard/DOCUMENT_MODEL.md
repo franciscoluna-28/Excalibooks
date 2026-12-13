@@ -115,6 +115,8 @@ so the page schema version stays `1`.
 - `elements` array order is z-order.
 - Bring-to-front and send-to-back reorder selected elements, preserve their
   relative order, and are undoable.
+- Element IDs are unique within a page. Duplicate IDs are deduplicated on
+  load, transfer, and commit by keeping the last (topmost) element.
 - Element IDs and asset IDs are stable and never reused.
 - Linear and freedraw `points` are relative to the element `x/y`.
 - Text width/height are measured from the rendered Konva text.

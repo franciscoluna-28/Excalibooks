@@ -7,31 +7,115 @@ import type {
   Tool,
 } from "./types";
 
-export const DEFAULT_TOOL: Tool = "freedraw";
-export const PAGE_COUNT = 200;
-export const PAGE_SIZE: PageSize = { width: 1200, height: 1800 };
-export const DEFAULT_BACKGROUND = "#ffffff";
-export const DEFAULT_INK = "#1e1e1e";
-export const ACCENT_COLOR = "#6965db";
-export const TRANSFORMER_HANDLE_SIZE = 4;
-export const TRANSFORMER_HANDLE_HIT_SIZE = 12;
-export const TRANSFORMER_HANDLE_STROKE_WIDTH = 1;
-export const TRANSFORMER_HANDLE_CORNER_RADIUS = 1;
-export const TRANSFORMER_BORDER_STROKE_WIDTH = 1;
-export const TRANSFORMER_BORDER_DASH = [8, 4];
-export const TRANSFORMER_PADDING = 4;
-export const TRANSFORMER_ROTATION_GAP = 16;
-export const HAND_FONT_FAMILY = "Virgil";
-export const DEFAULT_FONT_SIZE = 20;
-export const DEFAULT_LINE_HEIGHT = 1.25;
-export const DEFAULT_STROKE_WIDTH = 1.5;
-export const DEFAULT_ROUGHNESS = 1;
-export const MIN_ELEMENT_SIZE = 2;
-export const PAGE_NAME_MAX_LENGTH = 120;
-export const MAX_ZOOM = 8;
-export const FIT_PADDING = 24;
-export const SAVE_DEBOUNCE_MS = 500;
-export const LOCAL_NOTEBOOK_ID = "local-notebook";
+type AppDefaultsShape = {
+  defaultTool: Tool;
+  page: {
+    count: number;
+    size: Readonly<PageSize>;
+    background: string;
+    nameMaxLength: number;
+  };
+  element: {
+    ink: string;
+    strokeWidth: number;
+    roughness: number;
+    minSize: number;
+    maxSeed: number;
+    font: {
+      family: string;
+      size: number;
+      lineHeight: number;
+    };
+    strokeDash: {
+      dashed: readonly number[];
+      dotted: readonly number[];
+    };
+  };
+  canvas: {
+    maxZoom: number;
+    fitPadding: number;
+  };
+  transformer: {
+    accentColor: string;
+    handleSize: number;
+    handleHitSize: number;
+    handleStrokeWidth: number;
+    handleCornerRadius: number;
+    borderStrokeWidth: number;
+    borderDash: readonly number[];
+    padding: number;
+    rotationGap: number;
+  };
+  persistence: {
+    saveDebounceMs: number;
+    localNotebookId: string;
+  };
+  notebook: {
+    saveDebounceMs: number;
+  };
+  uploads: {
+    maxConcurrent: number;
+  };
+  history: {
+    maxSnapshots: number;
+  };
+};
+
+export const APP_DEFAULTS = {
+  defaultTool: "freedraw",
+  page: {
+    count: 200,
+    size: { width: 1200, height: 1800 },
+    background: "#ffffff",
+    nameMaxLength: 120,
+  },
+  element: {
+    ink: "#1e1e1e",
+    strokeWidth: 1.5,
+    roughness: 1,
+    minSize: 2,
+    maxSeed: 2_147_483_647, // Max 32-bit signed integer
+    font: {
+      family: "Virgil",
+      size: 20,
+      lineHeight: 1.25,
+    },
+    strokeDash: {
+      dashed: [10, 8],
+      dotted: [2, 5],
+    },
+  },
+  canvas: {
+    maxZoom: 8,
+    fitPadding: 24,
+  },
+  transformer: {
+    accentColor: "#6965db",
+    handleSize: 4,
+    handleHitSize: 12,
+    handleStrokeWidth: 1,
+    handleCornerRadius: 1,
+    borderStrokeWidth: 1,
+    borderDash: [8, 4],
+    padding: 4,
+    rotationGap: 16,
+  },
+  persistence: {
+    saveDebounceMs: 500,
+    localNotebookId: "local-notebook",
+  },
+  notebook: {
+    saveDebounceMs: 900,
+  },
+  uploads: {
+    maxConcurrent: 10,
+  },
+  history: {
+    maxSnapshots: 80,
+  },
+} as const satisfies AppDefaultsShape;
+
+export type AppDefaults = typeof APP_DEFAULTS;
 
 export function makeId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -51,10 +135,10 @@ export function createNotebookMeta(
   return {
     schema: "excalibooks.notebook",
     version: 1,
-    id: LOCAL_NOTEBOOK_ID,
+    id: APP_DEFAULTS.persistence.localNotebookId,
     title: "Untitled notebook",
-    pageCount: PAGE_COUNT,
-    pageSize: PAGE_SIZE,
+    pageCount: APP_DEFAULTS.page.count,
+    pageSize: { ...APP_DEFAULTS.page.size },
     spreadIndex: 0,
     activePageNumber: 1,
     createdAt: now,
@@ -73,8 +157,8 @@ export function createPageDoc(
     version: 1,
     notebookId,
     pageNumber,
-    size: PAGE_SIZE,
-    background: DEFAULT_BACKGROUND,
+    size: { ...APP_DEFAULTS.page.size },
+    background: APP_DEFAULTS.page.background,
     elements: [],
     updatedAt: nowIso(),
     ...overrides,
@@ -107,14 +191,14 @@ export function createElementBase(
     width: 1,
     height: 1,
     angle: 0,
-    strokeColor: DEFAULT_INK,
+    strokeColor: APP_DEFAULTS.element.ink,
     backgroundColor: "transparent",
     fillStyle: "hachure",
-    strokeWidth: DEFAULT_STROKE_WIDTH,
+    strokeWidth: APP_DEFAULTS.element.strokeWidth,
     strokeStyle: "solid",
-    roughness: DEFAULT_ROUGHNESS,
+    roughness: APP_DEFAULTS.element.roughness,
     opacity: 1,
-    seed: Math.floor(Math.random() * 2_147_483_647),
+    seed: Math.floor(Math.random() * APP_DEFAULTS.element.maxSeed),
     createdAt: now,
     updatedAt: now,
     ...overrides,

@@ -19,6 +19,7 @@ import {
   uploadNotebookImage,
   useUpdateNotebookPage,
 } from "@/lib/api/queries";
+import { APP_DEFAULTS } from "@/whiteboard/defaults";
 
 const Excalidraw = dynamic(() => import("./excalidraw-client"), {
   ssr: false,
@@ -28,9 +29,6 @@ const Excalidraw = dynamic(() => import("./excalidraw-client"), {
     </div>
   ),
 });
-
-const SAVE_DEBOUNCE_MS = 900;
-const MAX_CONCURRENT_UPLOADS = 10;
 
 type ExcalidrawProps = ComponentProps<typeof Excalidraw>;
 type OnChange = NonNullable<ExcalidrawProps["onChange"]>;
@@ -287,7 +285,7 @@ export function NotebookCanvas({
     if (timerRef.current) {
       clearTimeout(timerRef.current);
     }
-    timerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
+    timerRef.current = setTimeout(flush, APP_DEFAULTS.notebook.saveDebounceMs);
   }, [flush]);
 
   const removeFailedImages = useCallback(() => {
@@ -315,9 +313,12 @@ export function NotebookCanvas({
         for (
           let index = 0;
           index < files.length;
-          index += MAX_CONCURRENT_UPLOADS
+          index += APP_DEFAULTS.uploads.maxConcurrent
         ) {
-          const batch = files.slice(index, index + MAX_CONCURRENT_UPLOADS);
+          const batch = files.slice(
+            index,
+            index + APP_DEFAULTS.uploads.maxConcurrent,
+          );
           await Promise.allSettled(
             batch.map(async (file) => {
               try {

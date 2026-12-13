@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import {
+  APP_DEFAULTS,
   getPageLabel,
   normalizePageName,
-  PAGE_NAME_MAX_LENGTH,
 } from "@/whiteboard/defaults";
 
 interface PageTitleProps {
@@ -47,7 +47,7 @@ export function PageTitle({
       value={draft}
       placeholder={label}
       aria-label={`Name for page ${pageNumber}`}
-      maxLength={PAGE_NAME_MAX_LENGTH}
+      maxLength={APP_DEFAULTS.page.nameMaxLength}
       spellCheck={false}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
