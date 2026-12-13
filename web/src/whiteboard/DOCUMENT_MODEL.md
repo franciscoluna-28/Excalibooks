@@ -1,0 +1,152 @@
+# Whiteboard document model
+
+This document is the contract for the whiteboard engine in `src/whiteboard`.
+Types live in `types.ts`; everything else is implementation.
+
+## Hierarchy
+
+- **Notebook** — metadata for up to 200 pages and the current spread.
+- **Page** — one fixed-size page document with its own scene.
+- **Element** — a shape, line, freedraw stroke, text block, or image.
+- **Asset** — an image blob stored separately from the page JSON.
+
+The UI shows two pages at a time. Each page is an independent scene with its own
+selection, camera, and undo history.
+
+## Coordinates
+
+- Origin is the page top-left.
+- `x` grows right, `y` grows down.
+- 1 unit = 1 CSS pixel at 100% zoom.
+- Default page size is `1200 × 1800`.
+- Element geometry is clamped to the page on create, drag, and transform.
+- `angle` is radians and rotates around the element center.
+
+## Persisted shapes
+
+### NotebookMeta
+
+```ts
+interface NotebookMeta {
+  schema: "excalibooks.notebook";
+  version: 1;
+  id: string;
+  title: string;
+  pageCount: number;
+  pageSize: { width: number; height: number };
+  spreadIndex: number;      // 0-based
+  activePageNumber: number; // 1-based, inside the spread
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+### PageDoc
+
+```ts
+interface PageDoc {
+  schema: "excalibooks.page";
+  version: 1;
+  notebookId: string;
+  pageNumber: number;
+  size: { width: number; height: number };
+  background: string;
+  elements: SceneElement[]; // array order is z-order
+  updatedAt: string;
+}
+```
+
+### SceneElement
+
+All elements share:
+
+```ts
+interface ElementBase {
+  id: string;
+  type:
+    | "rectangle" | "diamond" | "ellipse"
+    | "line" | "arrow"
+    | "freedraw" | "text" | "image";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
+  strokeColor: string;
+  backgroundColor: string;
+  fillStyle: "solid" | "hachure" | "cross-hatch";
+  strokeWidth: number;
+  strokeStyle: "solid" | "dashed" | "dotted";
+  roughness: number;
+  opacity: number;
+  seed: number;
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+Variants:
+
+- `ShapeElement` — `rectangle`, `diamond`, `ellipse`; adds `radius`.
+- `LinearElement` — `line`, `arrow`; adds relative `points` and arrowheads.
+- `FreedrawElement` — relative `{ x, y, pressure }` points.
+- `TextElement` — `text`, `fontFamily` (`virgil`/`sans`/`mono`), `fontSize`,
+  `lineHeight`.
+- `ImageElement` — `assetId`, `naturalWidth`, `naturalHeight`.
+
+## Invariants
+
+- `elements` array order is z-order.
+- Element IDs and asset IDs are stable and never reused.
+- Linear and freedraw `points` are relative to the element `x/y`.
+- Text width/height are measured from the rendered Konva text.
+- Image page JSON contains `assetId`, never base64 data.
+- Unknown `schema` or `version` is not migrated silently.
+- Selection, camera, and history are runtime-only and never persisted.
+- The page document is the committed source of truth in React; the engine emits
+  committed element arrays through `onCommit`.
+
+## Storage
+
+`WhiteboardStorage` is the persistence boundary:
+
+```ts
+interface WhiteboardStorage {
+  loadNotebook(): Promise<NotebookMeta | null>;
+  saveNotebook(meta: NotebookMeta): Promise<void>;
+  loadPage(notebookId: string, pageNumber: number): Promise<PageDoc | null>;
+  savePage(page: PageDoc): Promise<void>;
+  putAsset(id: string, blob: Blob): Promise<void>;
+  getAsset(id: string): Promise<Blob | null>;
+}
+```
+
+`IndexedDbStorage` implements it with three object stores:
+
+| Store | Key | Value |
+| --- | --- | --- |
+| `meta` | `"notebook"` | `NotebookMeta` |
+| `pages` | `${notebookId}:${pageNumber}` | `PageDoc` |
+| `assets` | `assetId` | `{ id, blob, mimeType, createdAt }` |
+
+A future API implementation can replace IndexedDB without changing the engine or
+the document model. The existing Go API already accepts arbitrary page `content`
+JSON; mapping `PageDoc` to it does not require a schema redesign.
+
+## Commit flow
+
+1. The engine mutates its local scene while the pointer is down.
+2. On drag end, transform end, create, delete, text commit, image insert,
+   eraser end, or undo/redo, it calls `onCommit(elements, reason)`.
+3. `ExperimentView` replaces the page doc's `elements` and schedules a debounced
+   `savePage`.
+4. Image blobs are written to the `assets` store immediately on insert.
+5. On load, image assets are resolved from IndexedDB to object URLs and
+   registered with the engine.
+
+## Explicit non-goals
+
+- Collaboration, CRDTs, or multi-writer conflict resolution.
+- Arrow binding, bound text, frames, embeds, or libraries.
+- Infinite canvas or free page bounds.
+- Image crop or asset garbage collection.
