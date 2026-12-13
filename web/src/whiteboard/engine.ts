@@ -12,6 +12,14 @@ import {
   MAX_ZOOM,
   MIN_ELEMENT_SIZE,
   nowIso,
+  TRANSFORMER_BORDER_DASH,
+  TRANSFORMER_BORDER_STROKE_WIDTH,
+  TRANSFORMER_HANDLE_CORNER_RADIUS,
+  TRANSFORMER_HANDLE_HIT_SIZE,
+  TRANSFORMER_HANDLE_SIZE,
+  TRANSFORMER_HANDLE_STROKE_WIDTH,
+  TRANSFORMER_PADDING,
+  TRANSFORMER_ROTATION_GAP,
 } from "./defaults";
 import {
   boundsFromPoints,
@@ -111,6 +119,10 @@ function distance(start: Point, end: Point): number {
   return Math.hypot(end.x - start.x, end.y - start.y);
 }
 
+function snapScale(scale: number): number {
+  return Math.abs(scale - 1) < 1e-3 ? 1 : scale;
+}
+
 export class WhiteboardEngine {
   private readonly container: HTMLDivElement;
   private readonly callbacks: EngineCallbacks;
@@ -174,15 +186,28 @@ export class WhiteboardEngine {
     });
     this.transformer = new Konva.Transformer({
       rotateEnabled: true,
+      rotateLineVisible: false,
       keepRatio: false,
       borderStroke: ACCENT_COLOR,
-      borderStrokeWidth: 1.5,
-      borderDash: [4, 4],
+      borderStrokeWidth: TRANSFORMER_BORDER_STROKE_WIDTH,
+      borderDash: [...TRANSFORMER_BORDER_DASH],
       anchorStroke: ACCENT_COLOR,
       anchorFill: "#ffffff",
-      anchorSize: 9,
-      padding: 4,
+      anchorSize: TRANSFORMER_HANDLE_SIZE,
+      anchorStrokeWidth: TRANSFORMER_HANDLE_STROKE_WIDTH,
+      anchorCornerRadius: TRANSFORMER_HANDLE_CORNER_RADIUS,
+      padding: TRANSFORMER_PADDING,
       ignoreStroke: true,
+      anchorStyleFunc: (anchor) => {
+        anchor.hitStrokeWidth(TRANSFORMER_HANDLE_HIT_SIZE / this.cameraScale);
+        if (anchor.name().includes("rotater")) {
+          anchor.setAttrs({
+            fill: ACCENT_COLOR,
+            stroke: ACCENT_COLOR,
+            cornerRadius: anchor.width() / 2,
+          });
+        }
+      },
       boundBoxFunc: (oldBox, newBox) =>
         this.clampTransformerBox(oldBox, newBox),
     });
@@ -1120,9 +1145,30 @@ export class WhiteboardEngine {
   }
 
   private updateTransformerScale(): void {
-    this.transformer.anchorSize(9 / this.cameraScale);
-    this.transformer.borderStrokeWidth(1.5 / this.cameraScale);
-    this.transformer.padding(4 / this.cameraScale);
+    this.syncTransformerStyle();
+  }
+
+  private syncTransformerStyle(): void {
+    const scale = this.cameraScale;
+    const selected = [...this.selection]
+      .map((id) => this.findElement(id))
+      .filter((element): element is SceneElement => Boolean(element));
+    const imageOnly = selected.length === 1 && selected[0].type === "image";
+    const padding = imageOnly ? 0 : TRANSFORMER_PADDING / scale;
+
+    this.transformer.anchorSize(TRANSFORMER_HANDLE_SIZE / scale);
+    this.transformer.anchorStrokeWidth(TRANSFORMER_HANDLE_STROKE_WIDTH / scale);
+    this.transformer.anchorCornerRadius(
+      TRANSFORMER_HANDLE_CORNER_RADIUS / scale,
+    );
+    this.transformer.borderStrokeWidth(TRANSFORMER_BORDER_STROKE_WIDTH / scale);
+    this.transformer.borderDash(
+      TRANSFORMER_BORDER_DASH.map((value) => value / scale),
+    );
+    this.transformer.padding(padding);
+    this.transformer.rotateAnchorOffset(
+      (TRANSFORMER_ROTATION_GAP + TRANSFORMER_HANDLE_SIZE / 2) / scale,
+    );
     this.transformer.forceUpdate();
   }
 
@@ -1139,6 +1185,10 @@ export class WhiteboardEngine {
 
     if (newBox.width < 4 || newBox.height < 4) {
       return oldBox;
+    }
+
+    if (Math.abs(newBox.rotation - oldBox.rotation) > 1e-4) {
+      return newBox;
     }
 
     const x = clamp(newBox.x, minX, maxX - 4);
@@ -1257,6 +1307,7 @@ export class WhiteboardEngine {
       .map((id) => this.nodes.get(id))
       .filter((node): node is Konva.Node => Boolean(node));
     this.transformer.nodes(selected);
+    this.syncTransformerStyle();
     this.transformer.visible(
       this.active && this.tool === "select" && selected.length > 0,
     );
@@ -1495,8 +1546,8 @@ export class WhiteboardEngine {
       return;
     }
 
-    const scaleX = Math.abs(node.scaleX());
-    const scaleY = Math.abs(node.scaleY());
+    const scaleX = snapScale(Math.abs(node.scaleX()));
+    const scaleY = snapScale(Math.abs(node.scaleY()));
     const center = { x: node.x(), y: node.y() };
     const angle = degToRad(node.rotation());
 
