@@ -11,7 +11,13 @@ Types live in `types.ts`; everything else is implementation.
 - **Asset** — an image blob stored separately from the page JSON.
 
 The UI shows two pages at a time. Each page is an independent scene with its own
-selection, camera, and undo history.
+selection and camera. Undo/redo is spread-level so a transfer between the two
+visible pages can be reversed atomically.
+
+The MVP toolbar exposes pencil, eraser, hand, select, and image, with pencil as
+the default. Shape, line, arrow, and text creation are hidden, but the document
+model and renderer still support every element type so existing content keeps
+working.
 
 ## Coordinates
 
@@ -107,14 +113,20 @@ so the page schema version stays `1`.
 ## Invariants
 
 - `elements` array order is z-order.
+- Bring-to-front and send-to-back reorder selected elements, preserve their
+  relative order, and are undoable.
 - Element IDs and asset IDs are stable and never reused.
 - Linear and freedraw `points` are relative to the element `x/y`.
 - Text width/height are measured from the rendered Konva text.
 - Image page JSON contains `assetId`, never base64 data.
 - Unknown `schema` or `version` is not migrated silently.
 - Selection, camera, and history are runtime-only and never persisted.
+- History is spread-level and cleared when changing spreads.
 - The page document is the committed source of truth in React; the engine emits
   committed element arrays through `onCommit`.
+- Dragging selected elements across an adjacent page boundary transfers the
+  group on drop. The target page is highlighted, and the transfer is one history
+  entry covering both pages.
 
 ## Storage
 
@@ -146,12 +158,16 @@ JSON; mapping `PageDoc` to it does not require a schema redesign.
 ## Commit flow
 
 1. The engine mutates its local scene while the pointer is down.
-2. On drag end, transform end, create, delete, text commit, image insert,
-   eraser end, or undo/redo, it calls `onCommit(elements, reason)`.
-3. `ExperimentView` replaces the page doc's `elements` and schedules a debounced
-   `savePage`.
-4. Image blobs are written to the `assets` store immediately on insert.
-5. On load, image assets are resolved from IndexedDB to object URLs and
+2. On drag end, transform end, create, delete, text commit, image insert, or
+   eraser end, it calls `onCommit(elements, reason)`.
+3. `ExperimentView` records a spread snapshot, replaces the page doc's
+   `elements`, and schedules a debounced `savePage`.
+4. A cross-page transfer updates both page docs under one snapshot and moves the
+   selected elements to the adjacent engine.
+5. Undo/redo restores a spread snapshot through `replaceElements` on both
+   visible engines.
+6. Image blobs are written to the `assets` store immediately on insert.
+7. On load, image assets are resolved from IndexedDB to object URLs and
    registered with the engine.
 
 ## Explicit non-goals

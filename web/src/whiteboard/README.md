@@ -15,7 +15,7 @@ The library is split so the document contract is independent of the renderer:
 types.ts       document and engine contracts only (no runtime imports)
 defaults.ts    page sizes, defaults, factories
 geometry.ts    pure bounds, clamping, hit-testing, transforms
-history.ts     per-page snapshot history
+history.ts     spread-level snapshot history
 rough.ts       roughjs drawable generation and Konva-context rendering
 storage.ts     WhiteboardStorage + IndexedDB implementation
 assets.ts      asset blob → object URL cache
@@ -50,7 +50,9 @@ Public methods:
 
 - `setTool(tool)`, `setActive(active)`
 - `fitPage()`
-- `undo()`, `redo()`, `deleteSelection()`
+- `deleteSelection()`
+- `bringSelectionToFront()`, `sendSelectionToBack()`
+- `replaceElements(elements, selectedIds?)`
 - `insertImage({ assetId, url, width, height })`
 - `registerImageAsset(assetId, url)`
 - `beginTextEdit(elementId)`, `commitText(elementId, value)`
@@ -63,11 +65,19 @@ Public methods:
   `select`. Freedraw stays active.
 - Stylus input uses `PointerEvent.pressure`; mouse input simulates pressure.
 - Drawing and selection ignore touch pointers to avoid palm marks.
-- The page is fixed-size. The camera is clamped to the page and cannot zoom out
-  past the fit scale.
+- The page is fixed-size. The camera is clamped to the page and zoom-out stops
+  at the fit scale, so the whole page always fits.
 - Pointer input on an inactive page activates it and executes the current tool
   immediately; there is no separate activation click.
+- Selection chrome follows Excalidraw: a 1px dashed selection border, compact
+  white square handles, and a filled circular rotation handle, all stable on
+  screen at any zoom. Images use the same zero-padding selection box as
+  Excalidraw.
 - Images are never embedded in page JSON; they are `assetId` references.
+- Undo/redo is spread-level: one snapshot covers both visible pages and the
+  active page. A cross-page transfer is one undoable action.
+- Dragging a selected element past an adjacent page boundary transfers it on
+  drop when the selection center crosses. The target page is highlighted.
 - Page commits are debounced by the UI layer before writing to storage.
 
 ## Experiment route
@@ -82,6 +92,10 @@ Public methods:
 - active-page zoom percentage in the bottom-left as a read-only indicator
 - IndexedDB persistence
 - no API calls
+
+Shape, line, arrow, and text creation tools are intentionally hidden in the MVP
+toolbar. Their element types and renderer support remain, so existing pages with
+that content continue to display and remain selectable.
 
 ## Licensing
 
