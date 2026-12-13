@@ -6,6 +6,7 @@ import {
   createElementBase,
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT,
+  DEFAULT_TOOL,
   FIT_PADDING,
   HAND_FONT_FAMILY,
   MAX_ZOOM,
@@ -150,7 +151,7 @@ export class WhiteboardEngine {
     this.callbacks = options.callbacks;
     this.pageSize = options.page.size;
     this.elements = cloneElements(options.page.elements);
-    this.tool = options.tool ?? "select";
+    this.tool = options.tool ?? DEFAULT_TOOL;
     this.active = options.active ?? true;
 
     this.container.style.touchAction = "none";
@@ -202,7 +203,7 @@ export class WhiteboardEngine {
 
     this.rebuildNodes();
     this.fitPage();
-    this.applyTool("select");
+    this.applyTool(this.tool);
     this.setActive(this.active);
     this.attachEvents();
 

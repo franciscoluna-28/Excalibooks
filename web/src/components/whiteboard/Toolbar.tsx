@@ -30,16 +30,10 @@ type ToolItem = {
 };
 
 const TOOLS: ToolItem[] = [
-  { tool: "select", label: "Select", icon: MousePointer2 },
-  { tool: "hand", label: "Pan", icon: Hand },
-  { tool: "rectangle", label: "Rectangle", icon: Square },
-  { tool: "diamond", label: "Diamond", icon: Diamond },
-  { tool: "ellipse", label: "Ellipse", icon: Circle },
-  { tool: "arrow", label: "Arrow", icon: ArrowRight },
-  { tool: "line", label: "Line", icon: Minus },
-  { tool: "freedraw", label: "Draw", icon: Pencil },
-  { tool: "text", label: "Text", icon: Type },
+  { tool: "freedraw", label: "Pencil", icon: Pencil },
   { tool: "eraser", label: "Eraser", icon: Eraser },
+  { tool: "hand", label: "Pan", icon: Hand },
+  { tool: "select", label: "Select", icon: MousePointer2 },
 ];
 
 interface ToolbarProps {

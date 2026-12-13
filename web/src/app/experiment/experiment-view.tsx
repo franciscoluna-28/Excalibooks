@@ -65,8 +65,11 @@ export function ExperimentView() {
   const [meta, setMeta] = useState<NotebookMeta | null>(null);
   const [pages, setPages] = useState<Record<number, PageDoc>>({});
   const [activePageNumber, setActivePageNumber] = useState(1);
-  const [tool, setTool] = useState<Tool>("select");
+  const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
   const [status, setStatus] = useState<SaveStatus>("loading");
+  const [transferTargetPage, setTransferTargetPage] = useState<number | null>(
+    null,
+  );
 
   const pagesRef = useRef(pages);
   const metaRef = useRef(meta);

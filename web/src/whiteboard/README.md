@@ -58,7 +58,7 @@ Public methods:
 
 ## Behavioral defaults
 
-- Selection is the default tool.
+- Pencil (`freedraw`) is the default tool.
 - After creating a shape, line, or arrow, the engine selects it and returns to
   `select`. Freedraw stays active.
 - Stylus input uses `PointerEvent.pressure`; mouse input simulates pressure.
