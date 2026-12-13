@@ -2,6 +2,11 @@ import type { SceneElement } from "./types";
 
 const MAX_HISTORY = 80;
 
+export interface SpreadSnapshot {
+  activePageNumber: number;
+  pages: Record<number, SceneElement[]>;
+}
+
 export function cloneElements(
   elements: readonly SceneElement[],
 ): SceneElement[] {
@@ -11,9 +16,20 @@ export function cloneElements(
   return JSON.parse(JSON.stringify(elements)) as SceneElement[];
 }
 
-export class SnapshotHistory {
-  private past: SceneElement[][] = [];
-  private future: SceneElement[][] = [];
+export function cloneSpreadSnapshot(snapshot: SpreadSnapshot): SpreadSnapshot {
+  const pages: Record<number, SceneElement[]> = {};
+  for (const [pageNumber, elements] of Object.entries(snapshot.pages)) {
+    pages[Number(pageNumber)] = cloneElements(elements);
+  }
+  return {
+    activePageNumber: snapshot.activePageNumber,
+    pages,
+  };
+}
+
+export class SpreadHistory {
+  private past: SpreadSnapshot[] = [];
+  private future: SpreadSnapshot[] = [];
 
   get canUndo(): boolean {
     return this.past.length > 0;
@@ -28,29 +44,29 @@ export class SnapshotHistory {
     this.future = [];
   }
 
-  push(snapshot: readonly SceneElement[]): void {
-    this.past.push(cloneElements(snapshot));
+  push(snapshot: SpreadSnapshot): void {
+    this.past.push(cloneSpreadSnapshot(snapshot));
     if (this.past.length > MAX_HISTORY) {
       this.past.shift();
     }
     this.future = [];
   }
 
-  undo(current: readonly SceneElement[]): SceneElement[] | null {
+  undo(current: SpreadSnapshot): SpreadSnapshot | null {
     const previous = this.past.pop();
     if (!previous) {
       return null;
     }
-    this.future.push(cloneElements(current));
-    return cloneElements(previous);
+    this.future.push(cloneSpreadSnapshot(current));
+    return cloneSpreadSnapshot(previous);
   }
 
-  redo(current: readonly SceneElement[]): SceneElement[] | null {
+  redo(current: SpreadSnapshot): SpreadSnapshot | null {
     const next = this.future.pop();
     if (!next) {
       return null;
     }
-    this.past.push(cloneElements(current));
-    return cloneElements(next);
+    this.past.push(cloneSpreadSnapshot(current));
+    return cloneSpreadSnapshot(next);
   }
 }

@@ -280,6 +280,48 @@ export function clampElementToPage(
   element.y += dy;
 }
 
+export function clampElementsToPage(
+  elements: SceneElement[],
+  pageSize: PageSize,
+): void {
+  const box = getElementsAABB(elements);
+  if (!box) {
+    return;
+  }
+
+  let dx = 0;
+  let dy = 0;
+
+  if (box.width <= pageSize.width) {
+    if (box.x < 0) {
+      dx = -box.x;
+    } else if (box.x + box.width > pageSize.width) {
+      dx = pageSize.width - (box.x + box.width);
+    }
+  } else {
+    dx = pageSize.width / 2 - (box.x + box.width / 2);
+  }
+
+  if (box.height <= pageSize.height) {
+    if (box.y < 0) {
+      dy = -box.y;
+    } else if (box.y + box.height > pageSize.height) {
+      dy = pageSize.height - (box.y + box.height);
+    }
+  } else {
+    dy = pageSize.height / 2 - (box.y + box.height / 2);
+  }
+
+  if (dx === 0 && dy === 0) {
+    return;
+  }
+
+  for (const element of elements) {
+    element.x += dx;
+    element.y += dy;
+  }
+}
+
 export function isLinearElement(
   element: SceneElement,
 ): element is LinearElement {

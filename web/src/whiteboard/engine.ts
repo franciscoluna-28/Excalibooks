@@ -32,7 +32,7 @@ import {
   rectify,
   rectsIntersect,
 } from "./geometry";
-import { cloneElements, SnapshotHistory } from "./history";
+import { cloneElements } from "./history";
 import {
   drawRoughDrawable,
   getLinearDrawables,
@@ -54,6 +54,7 @@ import type {
   TextEditRequest,
   TextElement,
   Tool,
+  TransferDirection,
 } from "./types";
 
 type DrawKind = "shape" | "linear" | "free";
@@ -138,12 +139,11 @@ export class WhiteboardEngine {
   private elements: SceneElement[];
   private nodes = new Map<string, Konva.Node>();
   private selection = new Set<string>();
-  private history = new SnapshotHistory();
   private imageCache = new Map<string, HTMLImageElement>();
   private tool: Tool;
   private active: boolean;
 
-  private gestureBefore: SceneElement[] | null = null;
+  private transferDirection: TransferDirection | null = null;
   private drawState: DrawState | null = null;
   private marqueeStart: Point | null = null;
   private panStart: { pointer: Point; camera: Point } | null = null;
@@ -287,32 +287,53 @@ export class WhiteboardEngine {
     if (this.selection.size === 0) {
       return;
     }
-    const before = cloneElements(this.elements);
     for (const id of this.selection) {
       this.removeElement(id);
     }
     this.selection.clear();
     this.updateTransformer();
-    this.history.push(before);
     this.commit("delete");
   }
 
-  undo(): void {
-    const snapshot = this.history.undo(this.elements);
-    if (!snapshot) {
-      return;
-    }
-    this.restore(snapshot);
-    this.commit("history");
+  bringSelectionToFront(): void {
+    this.reorderSelectionToEdge(true);
   }
 
-  redo(): void {
-    const snapshot = this.history.redo(this.elements);
-    if (!snapshot) {
+  sendSelectionToBack(): void {
+    this.reorderSelectionToEdge(false);
+  }
+
+  private reorderSelectionToEdge(toFront: boolean): void {
+    if (this.selection.size === 0) {
       return;
     }
-    this.restore(snapshot);
-    this.commit("history");
+    const selected: SceneElement[] = [];
+    const rest: SceneElement[] = [];
+    for (const element of this.elements) {
+      if (this.selection.has(element.id)) {
+        selected.push(element);
+      } else {
+        rest.push(element);
+      }
+    }
+    const next = toFront ? [...rest, ...selected] : [...selected, ...rest];
+    if (
+      next.every((element, index) => element.id === this.elements[index]?.id)
+    ) {
+      return;
+    }
+    const selectedIds = [...this.selection];
+    this.elements = next;
+    this.rebuildNodes();
+    this.setSelection(selectedIds);
+    this.commit("zorder");
+  }
+
+  replaceElements(elements: SceneElement[], selectedIds: string[] = []): void {
+    this.elements = cloneElements(elements);
+    this.rebuildNodes();
+    this.setSelection(selectedIds);
+    this.layer.batchDraw();
   }
 
   async insertImage(input: {
@@ -336,7 +357,6 @@ export class WhiteboardEngine {
     const center = this.viewportPageCenter();
     const x = clamp(center.x - width / 2, 0, this.pageSize.width - width);
     const y = clamp(center.y - height / 2, 0, this.pageSize.height - height);
-    const before = cloneElements(this.elements);
 
     const element: ImageElement = {
       ...createElementBase("image", {
@@ -356,7 +376,6 @@ export class WhiteboardEngine {
     this.elements.push(element);
     this.createNode(element);
     this.selectOnly(element.id);
-    this.history.push(before);
     this.commit("image");
     this.applyTool("select");
     this.callbacks.onToolChange("select");
@@ -386,9 +405,6 @@ export class WhiteboardEngine {
       return;
     }
 
-    if (!this.gestureBefore) {
-      this.gestureBefore = cloneElements(this.elements);
-    }
     const rect = node.getClientRect();
     this.editingTextId = elementId;
     node.visible(false);
@@ -424,7 +440,6 @@ export class WhiteboardEngine {
       return;
     }
 
-    const before = this.gestureBefore ?? cloneElements(this.elements);
     node.visible(true);
     this.stage.listening(this.active);
     this.transformer.visible(this.active);
@@ -434,7 +449,6 @@ export class WhiteboardEngine {
       this.selection.clear();
       this.updateTransformer();
       if (element.text.length > 0) {
-        this.history.push(before);
         this.commit("text");
       }
       this.finishTextEditing();
@@ -460,7 +474,6 @@ export class WhiteboardEngine {
     });
     textNode.offset({ x: width / 2, y: height / 2 });
 
-    this.history.push(before);
     this.selection.clear();
     this.selection.add(elementId);
     this.updateTransformer();
@@ -482,7 +495,6 @@ export class WhiteboardEngine {
 
   private finishTextEditing(): void {
     this.editingTextId = null;
-    this.gestureBefore = null;
     this.stage.listening(this.active);
     this.transformer.visible(this.active && this.tool === "select");
     this.callbacks.onTextEditRequest(null);
@@ -493,7 +505,6 @@ export class WhiteboardEngine {
     this.stage.on("pointermove", this.handlePointerMove);
     this.stage.on("pointerup pointercancel", this.handlePointerUp);
     this.stage.on("wheel", this.handleWheel);
-    this.transformer.on("transformstart", this.handleTransformStart);
     this.transformer.on("transformend", this.handleTransformEnd);
 
     for (const node of this.nodes.values()) {
@@ -581,7 +592,6 @@ export class WhiteboardEngine {
     }
 
     if (this.tool === "eraser") {
-      this.gestureBefore = cloneElements(this.elements);
       this.erasing = true;
       this.eraseChanged = false;
       this.eraseAtPointer();
@@ -663,11 +673,9 @@ export class WhiteboardEngine {
 
     if (this.erasing) {
       this.erasing = false;
-      if (this.eraseChanged && this.gestureBefore) {
-        this.history.push(this.gestureBefore);
+      if (this.eraseChanged) {
         this.commit("erase");
       }
-      this.gestureBefore = null;
       return;
     }
 
@@ -700,13 +708,8 @@ export class WhiteboardEngine {
     this.fitPage();
   }
 
-  private handleTransformStart = (): void => {
-    this.gestureBefore = cloneElements(this.elements);
-  };
-
   private handleTransformEnd = (): void => {
     if (this.selection.size === 0) {
-      this.gestureBefore = null;
       return;
     }
     for (const id of this.selection) {
@@ -717,11 +720,7 @@ export class WhiteboardEngine {
     }
     this.updateTransformer();
     this.layer.batchDraw();
-    if (this.gestureBefore) {
-      this.history.push(this.gestureBefore);
-      this.commit("resize");
-    }
-    this.gestureBefore = null;
+    this.commit("resize");
   };
 
   private handleNodeDragStart(node: Konva.Node): void {
@@ -732,7 +731,8 @@ export class WhiteboardEngine {
     if (!this.selection.has(id)) {
       this.selectOnly(id);
     }
-    this.gestureBefore = cloneElements(this.elements);
+    this.transferDirection = null;
+    this.callbacks.onTransferHover?.(null);
     const starts = new Map<string, Point>();
     for (const selectedId of this.selection) {
       const selectedNode = this.nodes.get(selectedId);
@@ -747,28 +747,27 @@ export class WhiteboardEngine {
   }
 
   private handleNodeDragMove(node: Konva.Node): void {
-    if (!this.dragState || this.selection.size <= 1) {
+    if (!this.dragState) {
       return;
     }
     const id = node.getAttr("elementId") as string;
-    if (id !== this.dragState.nodeId) {
-      return;
-    }
-    const start = this.dragState.start.get(id);
-    if (!start) {
-      return;
-    }
-    const dx = node.x() - start.x;
-    const dy = node.y() - start.y;
-    for (const [selectedId, position] of this.dragState.start) {
-      if (selectedId === id) {
-        continue;
+    if (id === this.dragState.nodeId && this.selection.size > 1) {
+      const start = this.dragState.start.get(id);
+      if (start) {
+        const dx = node.x() - start.x;
+        const dy = node.y() - start.y;
+        for (const [selectedId, position] of this.dragState.start) {
+          if (selectedId === id) {
+            continue;
+          }
+          this.nodes.get(selectedId)?.position({
+            x: position.x + dx,
+            y: position.y + dy,
+          });
+        }
       }
-      this.nodes.get(selectedId)?.position({
-        x: position.x + dx,
-        y: position.y + dy,
-      });
     }
+    this.updateTransferHover();
   }
 
   private handleNodeDragEnd(_node: Konva.Node): void {
@@ -778,24 +777,96 @@ export class WhiteboardEngine {
     for (const id of this.selection) {
       const selectedNode = this.nodes.get(id);
       if (selectedNode) {
-        this.syncElementFromNode(selectedNode);
+        this.syncElementFromNode(selectedNode, false);
+      }
+    }
+
+    const direction = this.transferDirectionForSelection();
+    if (direction) {
+      const elements = this.elements.filter((element) =>
+        this.selection.has(element.id),
+      );
+      const accepted =
+        this.callbacks.onTransferRequest?.({
+          elements: cloneElements(elements),
+          direction,
+        }) ?? false;
+      if (accepted) {
+        for (const id of [...this.selection]) {
+          this.removeElement(id);
+        }
+        this.selection.clear();
+        this.updateTransformer();
+        this.callbacks.onSelectionChange([]);
+        this.layer.batchDraw();
+        this.dragState = null;
+        this.transferDirection = null;
+        this.callbacks.onTransferHover?.(null);
+        return;
+      }
+    }
+
+    for (const id of this.selection) {
+      const element = this.findElement(id);
+      if (element) {
+        clampElementToPage(element, this.pageSize);
+        this.updateNode(element);
       }
     }
     this.updateTransformer();
     this.layer.batchDraw();
-    if (this.gestureBefore) {
-      this.history.push(this.gestureBefore);
-      this.commit("move");
-    }
-    this.gestureBefore = null;
+    this.commit("move");
     this.dragState = null;
+    this.transferDirection = null;
+    this.callbacks.onTransferHover?.(null);
+  }
+
+  private updateTransferHover(): void {
+    const direction = this.transferDirectionForSelection();
+    if (direction === this.transferDirection) {
+      return;
+    }
+    this.transferDirection = direction;
+    this.callbacks.onTransferHover?.(direction);
+  }
+
+  private transferDirectionForSelection(): TransferDirection | null {
+    if (this.selection.size === 0) {
+      return null;
+    }
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    for (const id of this.selection) {
+      const node = this.nodes.get(id);
+      const element = this.findElement(id);
+      if (!node || !element) {
+        continue;
+      }
+      const box = getElementAABB({
+        ...element,
+        x: node.x() - element.width / 2,
+        y: node.y() - element.height / 2,
+      });
+      minX = Math.min(minX, box.x);
+      maxX = Math.max(maxX, box.x + box.width);
+    }
+    if (minX === Number.POSITIVE_INFINITY) {
+      return null;
+    }
+    const centerX = (minX + maxX) / 2;
+    if (centerX > this.pageSize.width) {
+      return "right";
+    }
+    if (centerX < 0) {
+      return "left";
+    }
+    return null;
   }
 
   private startDraw(
     start: Point,
     event: Konva.KonvaEventObject<PointerEvent>,
   ): void {
-    this.gestureBefore = cloneElements(this.elements);
     this.selection.clear();
     this.updateTransformer();
 
@@ -971,10 +1042,8 @@ export class WhiteboardEngine {
 
   private finishDraw(): void {
     const state = this.drawState;
-    const before = this.gestureBefore;
     this.drawState = null;
-    this.gestureBefore = null;
-    if (!state || !before) {
+    if (!state) {
       return;
     }
     const element = this.findElement(state.elementId);
@@ -990,7 +1059,6 @@ export class WhiteboardEngine {
       }
       this.finalizeFreedraw(element);
       this.selectOnly(element.id);
-      this.history.push(before);
       this.commit("create");
       return;
     }
@@ -1005,7 +1073,6 @@ export class WhiteboardEngine {
         return;
       }
       this.selectOnly(element.id);
-      this.history.push(before);
       this.commit("create");
       this.applyTool("select");
       this.callbacks.onToolChange("select");
@@ -1026,7 +1093,6 @@ export class WhiteboardEngine {
         return;
       }
       this.selectOnly(element.id);
-      this.history.push(before);
       this.commit("create");
       this.applyTool("select");
       this.callbacks.onToolChange("select");
@@ -1034,7 +1100,6 @@ export class WhiteboardEngine {
   }
 
   private createTextAt(point: Point): void {
-    this.gestureBefore = cloneElements(this.elements);
     const element: TextElement = {
       ...createElementBase("text", {
         x: point.x,
@@ -1539,7 +1604,7 @@ export class WhiteboardEngine {
     this.layer.batchDraw();
   }
 
-  private syncElementFromNode(node: Konva.Node): void {
+  private syncElementFromNode(node: Konva.Node, clampToPage = true): void {
     const id = node.getAttr("elementId") as string;
     const element = this.findElement(id);
     if (!element) {
@@ -1568,7 +1633,9 @@ export class WhiteboardEngine {
       textNode.position({ x: center.x, y: center.y });
       textNode.offset({ x: width / 2, y: height / 2 });
       textNode.rotation(node.rotation());
-      clampElementToPage(element, this.pageSize);
+      if (clampToPage) {
+        clampElementToPage(element, this.pageSize);
+      }
       this.updateNode(element);
       return;
     }
@@ -1605,7 +1672,9 @@ export class WhiteboardEngine {
     node.height(height);
     node.offset({ x: width / 2, y: height / 2 });
     node.position({ x: center.x, y: center.y });
-    clampElementToPage(element, this.pageSize);
+    if (clampToPage) {
+      clampElementToPage(element, this.pageSize);
+    }
     this.updateNode(element);
   }
 
@@ -1694,13 +1763,6 @@ export class WhiteboardEngine {
 
   private findElement(id: string): SceneElement | undefined {
     return this.elements.find((element) => element.id === id);
-  }
-
-  private restore(elements: SceneElement[]): void {
-    this.elements = cloneElements(elements);
-    this.rebuildNodes();
-    this.setSelection([]);
-    this.layer.batchDraw();
   }
 
   private commit(reason: Parameters<EngineCallbacks["onCommit"]>[1]): void {

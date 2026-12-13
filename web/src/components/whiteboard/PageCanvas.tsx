@@ -2,17 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { loadAssetUrl } from "@/whiteboard/assets";
 import { WhiteboardEngine } from "@/whiteboard/engine";
 import { whiteboardStorage } from "@/whiteboard/storage";
 import type {
   CommitReason,
+  ElementTransferRequest,
   HandFont,
   PageDoc,
   SceneElement,
   TextEditRequest,
   Tool,
+  TransferDirection,
 } from "@/whiteboard/types";
 
 interface PageCanvasProps {
@@ -27,6 +28,14 @@ interface PageCanvasProps {
   ) => void;
   onToolChange: (tool: Tool) => void;
   onReady: (pageNumber: number, engine: WhiteboardEngine | null) => void;
+  onTransferRequest?: (
+    pageNumber: number,
+    request: ElementTransferRequest,
+  ) => boolean;
+  onTransferHover?: (
+    pageNumber: number,
+    direction: TransferDirection | null,
+  ) => void;
 }
 
 function cssFontFamily(font: HandFont): string {
@@ -47,6 +56,8 @@ export function PageCanvas({
   onCommit,
   onToolChange,
   onReady,
+  onTransferRequest,
+  onTransferHover,
 }: PageCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -55,7 +66,9 @@ export function PageCanvas({
   const onToolChangeRef = useRef(onToolChange);
   const onReadyRef = useRef(onReady);
   const onActivateRef = useRef(onActivate);
-  const initialPageRef = useRef(page);
+  const onTransferRequestRef = useRef(onTransferRequest);
+  const onTransferHoverRef = useRef(onTransferHover);
+  const pageRef = useRef(page);
   const initialActiveRef = useRef(active);
   const initialToolRef = useRef(tool);
   const [engine, setEngine] = useState<WhiteboardEngine | null>(null);
@@ -67,6 +80,9 @@ export function PageCanvas({
   onToolChangeRef.current = onToolChange;
   onReadyRef.current = onReady;
   onActivateRef.current = onActivate;
+  onTransferRequestRef.current = onTransferRequest;
+  onTransferHoverRef.current = onTransferHover;
+  pageRef.current = page;
 
   useEffect(() => {
     let cancelled = false;
@@ -81,33 +97,37 @@ export function PageCanvas({
       if (cancelled || !containerRef.current) {
         return;
       }
-      const initialPage = initialPageRef.current;
+      const currentPage = pageRef.current;
+      const pageNumber = currentPage.pageNumber;
       localEngine = new WhiteboardEngine({
         container: containerRef.current,
-        page: initialPage,
+        page: currentPage,
         active: initialActiveRef.current,
         tool: initialToolRef.current,
         callbacks: {
           onCommit: (elements, reason) =>
-            onCommitRef.current(initialPage.pageNumber, elements, reason),
+            onCommitRef.current(pageNumber, elements, reason),
           onSelectionChange: () => {},
           onTextEditRequest: (request) => setTextEdit(request),
           onToolChange: (nextTool) => onToolChangeRef.current(nextTool),
           onZoomChange: (percent) => setZoomPercent(percent),
-          onRequestActivate: () =>
-            onActivateRef.current(initialPage.pageNumber),
+          onRequestActivate: () => onActivateRef.current(pageNumber),
+          onTransferRequest: (request) =>
+            onTransferRequestRef.current?.(pageNumber, request) ?? false,
+          onTransferHover: (direction) =>
+            onTransferHoverRef.current?.(pageNumber, direction),
         },
       });
       engineRef.current = localEngine;
       setEngine(localEngine);
-      onReadyRef.current(initialPage.pageNumber, localEngine);
+      onReadyRef.current(pageNumber, localEngine);
     };
 
     void start();
 
     return () => {
       cancelled = true;
-      onReadyRef.current(initialPageRef.current.pageNumber, null);
+      onReadyRef.current(pageRef.current.pageNumber, null);
       localEngine?.destroy();
       engineRef.current = null;
     };
@@ -213,16 +233,9 @@ export function PageCanvas({
         />
       ) : null}
       {active && zoomPercent !== null ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          title="Click to fit page"
-          onClick={() => engineRef.current?.fitPage()}
-          className="absolute bottom-3 left-3 z-10 h-7 bg-background/90 px-2 text-xs"
-        >
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-md border bg-background/90 px-2 py-1 text-xs text-muted-foreground">
           {zoomPercent}%
-        </Button>
+        </div>
       ) : null}
     </div>
   );

@@ -1,19 +1,14 @@
 "use client";
 
 import {
-  ArrowRight,
-  Circle,
-  Diamond,
+  BringToFront,
   Eraser,
   Hand,
   Image as ImageIcon,
-  Maximize2,
-  Minus,
   MousePointer2,
   Pencil,
   Redo2,
-  Square,
-  Type,
+  SendToBack,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -42,9 +37,10 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onImage: () => void;
+  onSendToBack: () => void;
+  onBringToFront: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
-  onFit: () => void;
 }
 
 export function Toolbar({
@@ -53,9 +49,10 @@ export function Toolbar({
   onUndo,
   onRedo,
   onImage,
+  onSendToBack,
+  onBringToFront,
   onZoomIn,
   onZoomOut,
-  onFit,
 }: ToolbarProps) {
   return (
     <div className="flex items-center gap-0.5 rounded-2xl border bg-background p-1.5 shadow-sm">
@@ -88,6 +85,27 @@ export function Toolbar({
       >
         <ImageIcon />
       </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Send to back"
+        title="Send to back"
+        onClick={onSendToBack}
+      >
+        <SendToBack />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Bring to front"
+        title="Bring to front"
+        onClick={onBringToFront}
+      >
+        <BringToFront />
+      </Button>
+      <Separator orientation="vertical" className="mx-1 h-6" />
       <Button
         type="button"
         size="icon-sm"
@@ -127,16 +145,6 @@ export function Toolbar({
         onClick={onZoomIn}
       >
         <ZoomIn />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Fit page"
-        title="Fit page"
-        onClick={onFit}
-      >
-        <Maximize2 />
       </Button>
     </div>
   );

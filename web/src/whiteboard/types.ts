@@ -34,6 +34,7 @@ export type CommitReason =
   | "text"
   | "image"
   | "erase"
+  | "zorder"
   | "history";
 
 export interface Point {
@@ -152,6 +153,13 @@ export interface TextEditRequest {
   fontFamily: HandFont;
 }
 
+export type TransferDirection = "left" | "right";
+
+export interface ElementTransferRequest {
+  elements: SceneElement[];
+  direction: TransferDirection;
+}
+
 export interface EngineCallbacks {
   onCommit: (elements: SceneElement[], reason: CommitReason) => void;
   onSelectionChange: (ids: string[]) => void;
@@ -159,6 +167,8 @@ export interface EngineCallbacks {
   onToolChange: (tool: Tool) => void;
   onZoomChange?: (percent: number) => void;
   onRequestActivate?: () => void;
+  onTransferRequest?: (request: ElementTransferRequest) => boolean;
+  onTransferHover?: (direction: TransferDirection | null) => void;
 }
 
 export interface AssetRecord {

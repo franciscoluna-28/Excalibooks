@@ -15,21 +15,34 @@ export {
   DEFAULT_LINE_HEIGHT,
   DEFAULT_ROUGHNESS,
   DEFAULT_STROKE_WIDTH,
+  DEFAULT_TOOL,
   FIT_PADDING,
+  getPageLabel,
   HAND_FONT_FAMILY,
   LOCAL_NOTEBOOK_ID,
   MAX_ZOOM,
   MIN_ELEMENT_SIZE,
   makeId,
+  normalizePageName,
   nowIso,
   PAGE_COUNT,
+  PAGE_NAME_MAX_LENGTH,
   PAGE_SIZE,
   SAVE_DEBOUNCE_MS,
+  TRANSFORMER_BORDER_DASH,
+  TRANSFORMER_BORDER_STROKE_WIDTH,
+  TRANSFORMER_HANDLE_CORNER_RADIUS,
+  TRANSFORMER_HANDLE_HIT_SIZE,
+  TRANSFORMER_HANDLE_SIZE,
+  TRANSFORMER_HANDLE_STROKE_WIDTH,
+  TRANSFORMER_PADDING,
+  TRANSFORMER_ROTATION_GAP,
 } from "./defaults";
 export { WhiteboardEngine, type WhiteboardEngineOptions } from "./engine";
 export {
   boundsFromPoints,
   clamp,
+  clampElementsToPage,
   clampElementToPage,
   clampPointToPage,
   getElementAABB,
@@ -38,6 +51,11 @@ export {
   rectify,
   rectsIntersect,
 } from "./geometry";
-export { cloneElements, SnapshotHistory } from "./history";
+export {
+  cloneElements,
+  cloneSpreadSnapshot,
+  SpreadHistory,
+  type SpreadSnapshot,
+} from "./history";
 export { IndexedDbStorage, whiteboardStorage } from "./storage";
 export * from "./types";

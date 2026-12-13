@@ -18,24 +18,52 @@ import {
   SAVE_DEBOUNCE_MS,
 } from "@/whiteboard/defaults";
 import type { WhiteboardEngine } from "@/whiteboard/engine";
-import { clamp } from "@/whiteboard/geometry";
+import { clamp, clampElementsToPage } from "@/whiteboard/geometry";
+import {
+  cloneElements,
+  SpreadHistory,
+  type SpreadSnapshot,
+} from "@/whiteboard/history";
 import { whiteboardStorage } from "@/whiteboard/storage";
 import type {
   CommitReason,
+  ElementTransferRequest,
   NotebookMeta,
   PageDoc,
   SceneElement,
   Tool,
+  TransferDirection,
 } from "@/whiteboard/types";
 
 type SaveStatus = "loading" | "saving" | "saved" | "error";
 
+function spreadPageNumbers(meta: NotebookMeta): [number, number] {
+  return [meta.spreadIndex * 2 + 1, meta.spreadIndex * 2 + 2];
+}
+
+function snapshotSpread(
+  pages: Record<number, PageDoc>,
+  activePageNumber: number,
+  pageNumbers: readonly number[],
+): SpreadSnapshot {
+  const snapshot: SpreadSnapshot = {
+    activePageNumber,
+    pages: {},
+  };
+  for (const pageNumber of pageNumbers) {
+    const page = pages[pageNumber];
+    if (page) {
+      snapshot.pages[pageNumber] = cloneElements(page.elements);
+    }
+  }
+  return snapshot;
+}
+
 async function loadSpreadPages(
   meta: NotebookMeta,
 ): Promise<Record<number, PageDoc>> {
-  const pageNumbers = [meta.spreadIndex * 2 + 1, meta.spreadIndex * 2 + 2];
   const entries = await Promise.all(
-    pageNumbers.map(async (pageNumber) => {
+    spreadPageNumbers(meta).map(async (pageNumber) => {
       const existing = await whiteboardStorage.loadPage(meta.id, pageNumber);
       return [
         pageNumber,
@@ -73,13 +101,20 @@ export function ExperimentView() {
 
   const pagesRef = useRef(pages);
   const metaRef = useRef(meta);
+  const activePageNumberRef = useRef(activePageNumber);
+  const historyRef = useRef<SpreadHistory | null>(null);
   const engines = useRef(new Map<number, WhiteboardEngine>());
   const saveTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const pendingSaves = useRef(new Map<number, PageDoc>());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  if (!historyRef.current) {
+    historyRef.current = new SpreadHistory();
+  }
+
   pagesRef.current = pages;
   metaRef.current = meta;
+  activePageNumberRef.current = activePageNumber;
 
   useEffect(() => {
     let cancelled = false;
@@ -97,6 +132,8 @@ export function ExperimentView() {
       setMeta(notebook);
       setPages(spread);
       pagesRef.current = spread;
+      activePageNumberRef.current = notebook.activePageNumber;
+      historyRef.current?.clear();
       setActivePageNumber(notebook.activePageNumber);
       setStatus("saved");
     };
@@ -155,6 +192,20 @@ export function ExperimentView() {
     saveTimers.current.set(page.pageNumber, timer);
   };
 
+  const recordHistory = () => {
+    const current = metaRef.current;
+    if (!current) {
+      return;
+    }
+    historyRef.current?.push(
+      snapshotSpread(
+        pagesRef.current,
+        activePageNumberRef.current,
+        spreadPageNumbers(current),
+      ),
+    );
+  };
+
   const handleCommit = (
     pageNumber: number,
     elements: SceneElement[],
@@ -164,6 +215,7 @@ export function ExperimentView() {
     if (!current) {
       return;
     }
+    recordHistory();
     const updated: PageDoc = {
       ...current,
       elements,
@@ -205,9 +257,10 @@ export function ExperimentView() {
   };
 
   const handleActivate = (pageNumber: number) => {
-    if (pageNumber === activePageNumber) {
+    if (pageNumber === activePageNumberRef.current) {
       return;
     }
+    activePageNumberRef.current = pageNumber;
     setActivePageNumber(pageNumber);
     const current = metaRef.current;
     if (!current) {
@@ -221,6 +274,158 @@ export function ExperimentView() {
     metaRef.current = nextMeta;
     setMeta(nextMeta);
     void whiteboardStorage.saveNotebook(nextMeta);
+  };
+
+  const applySpreadSnapshot = (snapshot: SpreadSnapshot) => {
+    const nextPages = { ...pagesRef.current };
+    const pageNumbers = Object.keys(snapshot.pages).map(Number);
+    for (const pageNumber of pageNumbers) {
+      const current = nextPages[pageNumber];
+      if (!current) {
+        continue;
+      }
+      nextPages[pageNumber] = {
+        ...current,
+        elements: cloneElements(snapshot.pages[pageNumber]),
+        updatedAt: nowIso(),
+      };
+    }
+    pagesRef.current = nextPages;
+    setPages(nextPages);
+    for (const pageNumber of pageNumbers) {
+      const page = nextPages[pageNumber];
+      if (!page) {
+        continue;
+      }
+      engines.current.get(pageNumber)?.replaceElements(page.elements);
+      scheduleSave(page);
+    }
+    handleActivate(snapshot.activePageNumber);
+    setTransferTargetPage(null);
+  };
+
+  const handleUndo = () => {
+    const current = metaRef.current;
+    if (!current) {
+      return;
+    }
+    const previous = historyRef.current?.undo(
+      snapshotSpread(
+        pagesRef.current,
+        activePageNumberRef.current,
+        spreadPageNumbers(current),
+      ),
+    );
+    if (previous) {
+      applySpreadSnapshot(previous);
+    }
+  };
+
+  const handleRedo = () => {
+    const current = metaRef.current;
+    if (!current) {
+      return;
+    }
+    const next = historyRef.current?.redo(
+      snapshotSpread(
+        pagesRef.current,
+        activePageNumberRef.current,
+        spreadPageNumbers(current),
+      ),
+    );
+    if (next) {
+      applySpreadSnapshot(next);
+    }
+  };
+
+  const handleTransferHover = (
+    sourcePageNumber: number,
+    direction: TransferDirection | null,
+  ) => {
+    const current = metaRef.current;
+    if (!current || !direction) {
+      setTransferTargetPage(null);
+      return;
+    }
+    const [leftPage, rightPage] = spreadPageNumbers(current);
+    if (sourcePageNumber === leftPage && direction === "right") {
+      setTransferTargetPage(rightPage);
+    } else if (sourcePageNumber === rightPage && direction === "left") {
+      setTransferTargetPage(leftPage);
+    } else {
+      setTransferTargetPage(null);
+    }
+  };
+
+  const handleTransferRequest = (
+    sourcePageNumber: number,
+    request: ElementTransferRequest,
+  ): boolean => {
+    const current = metaRef.current;
+    if (!current) {
+      return false;
+    }
+    const [leftPage, rightPage] = spreadPageNumbers(current);
+    const targetPageNumber =
+      sourcePageNumber === leftPage && request.direction === "right"
+        ? rightPage
+        : sourcePageNumber === rightPage && request.direction === "left"
+          ? leftPage
+          : null;
+    if (targetPageNumber === null) {
+      return false;
+    }
+    const sourcePage = pagesRef.current[sourcePageNumber];
+    const targetPage = pagesRef.current[targetPageNumber];
+    if (!sourcePage || !targetPage) {
+      return false;
+    }
+    const deltaX =
+      request.direction === "right"
+        ? -current.pageSize.width
+        : current.pageSize.width;
+    const transferred = cloneElements(request.elements);
+    if (transferred.length === 0) {
+      return false;
+    }
+    for (const element of transferred) {
+      element.x += deltaX;
+    }
+    clampElementsToPage(transferred, current.pageSize);
+    const ids = new Set(transferred.map((element) => element.id));
+    const sourceElements = sourcePage.elements.filter(
+      (element) => !ids.has(element.id),
+    );
+    const targetElements = [...targetPage.elements, ...transferred];
+
+    recordHistory();
+    const updatedAt = nowIso();
+    const nextSource: PageDoc = {
+      ...sourcePage,
+      elements: sourceElements,
+      updatedAt,
+    };
+    const nextTarget: PageDoc = {
+      ...targetPage,
+      elements: targetElements,
+      updatedAt,
+    };
+    const nextPages = {
+      ...pagesRef.current,
+      [sourcePageNumber]: nextSource,
+      [targetPageNumber]: nextTarget,
+    };
+    pagesRef.current = nextPages;
+    setPages(nextPages);
+    scheduleSave(nextSource);
+    scheduleSave(nextTarget);
+    engines.current.get(targetPageNumber)?.replaceElements(
+      targetElements,
+      transferred.map((element) => element.id),
+    );
+    handleActivate(targetPageNumber);
+    setTransferTargetPage(null);
+    return true;
   };
 
   const moveSpread = async (delta: number) => {
@@ -241,12 +446,14 @@ export function ExperimentView() {
     };
     metaRef.current = nextMeta;
     setMeta(nextMeta);
-    setTool("select");
+    historyRef.current?.clear();
+    setTransferTargetPage(null);
     setStatus("saving");
     try {
       const nextPages = await loadSpreadPages(nextMeta);
       setPages(nextPages);
       pagesRef.current = nextPages;
+      activePageNumberRef.current = nextMeta.activePageNumber;
       setActivePageNumber(nextMeta.activePageNumber);
       await whiteboardStorage.saveNotebook(nextMeta);
       setStatus("saved");
@@ -300,7 +507,7 @@ export function ExperimentView() {
     );
   }
 
-  const pageNumbers = [meta.spreadIndex * 2 + 1, meta.spreadIndex * 2 + 2];
+  const pageNumbers = spreadPageNumbers(meta);
   const lastSpread = Math.max(0, Math.ceil(meta.pageCount / 2) - 1);
   const statusLabel =
     status === "saving"
@@ -332,6 +539,7 @@ export function ExperimentView() {
               return null;
             }
             const active = pageNumber === activePageNumber;
+            const transferTarget = pageNumber === transferTargetPage;
             return (
               <div key={pageNumber} className="flex flex-col gap-2">
                 <PageTitle
@@ -343,7 +551,8 @@ export function ExperimentView() {
                 <div
                   className={cn(
                     "relative aspect-[2/3] h-[min(72vh,760px)] min-h-[420px] overflow-hidden rounded-xl border bg-white shadow-sm",
-                    active && "ring-2 ring-[#6965db]/40",
+                    active && !transferTarget && "ring-2 ring-[#6965db]/40",
+                    transferTarget && "ring-2 ring-[#6965db]",
                   )}
                 >
                   <PageCanvas
@@ -354,6 +563,8 @@ export function ExperimentView() {
                     onCommit={handleCommit}
                     onToolChange={setTool}
                     onReady={handleReady}
+                    onTransferRequest={handleTransferRequest}
+                    onTransferHover={handleTransferHover}
                   />
                 </div>
               </div>
@@ -372,12 +583,17 @@ export function ExperimentView() {
         <Toolbar
           tool={tool}
           onToolChange={setTool}
-          onUndo={() => withEngine((engine) => engine.undo())}
-          onRedo={() => withEngine((engine) => engine.redo())}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onImage={() => fileInputRef.current?.click()}
+          onSendToBack={() =>
+            withEngine((engine) => engine.sendSelectionToBack())
+          }
+          onBringToFront={() =>
+            withEngine((engine) => engine.bringSelectionToFront())
+          }
           onZoomIn={() => withEngine((engine) => engine.zoomIn())}
           onZoomOut={() => withEngine((engine) => engine.zoomOut())}
-          onFit={() => withEngine((engine) => engine.fitPage())}
         />
       </div>
 
