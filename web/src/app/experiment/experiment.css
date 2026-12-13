@@ -1,0 +1,4 @@
+.experiment-page canvas {
+  display: block;
+  touch-action: none;
+}
