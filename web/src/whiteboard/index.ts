@@ -39,4 +39,8 @@ export {
   type SpreadSnapshot,
 } from "./history";
 export { IndexedDbStorage, whiteboardStorage } from "./storage";
+export {
+  type AssetDataResolver,
+  renderPageToSvg,
+} from "./svg";
 export * from "./types";
