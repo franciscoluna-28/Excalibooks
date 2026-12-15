@@ -1,15 +1,19 @@
+import { createPageDoc } from "./defaults";
 import type {
   AssetRecord,
   NotebookMeta,
   PageDoc,
+  PageSnapshot,
+  PageSummary,
   WhiteboardStorage,
 } from "./types";
 
 const DB_NAME = "excalibooks-whiteboard";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const META_STORE = "meta";
 const PAGE_STORE = "pages";
 const ASSET_STORE = "assets";
+const SNAPSHOT_STORE = "snapshots";
 const NOTEBOOK_KEY = "notebook";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -32,6 +36,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(ASSET_STORE)) {
         db.createObjectStore(ASSET_STORE);
+      }
+      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+        db.createObjectStore(SNAPSHOT_STORE);
       }
     };
 
@@ -73,8 +80,69 @@ export class IndexedDbStorage implements WhiteboardStorage {
 
   async saveNotebook(meta: NotebookMeta): Promise<void> {
     const db = await openDatabase();
+    const existingTx = db.transaction(META_STORE, "readonly");
+    const existing = await requestToPromise(
+      existingTx.objectStore(META_STORE).get(NOTEBOOK_KEY),
+    );
+
     const tx = db.transaction(META_STORE, "readwrite");
     await requestToPromise(tx.objectStore(META_STORE).put(meta, NOTEBOOK_KEY));
+
+    if (!existing) {
+      await this.seedMissingPages(meta.id, meta.pageCount);
+    }
+  }
+
+  async seedMissingPages(
+    notebookId: string,
+    pageCount: number,
+  ): Promise<number> {
+    const db = await openDatabase();
+    const tx = db.transaction(PAGE_STORE, "readwrite");
+    const store = tx.objectStore(PAGE_STORE);
+
+    const existingNumbers = await new Promise<number[]>((resolve, reject) => {
+      const numbers: number[] = [];
+      const request = store.openCursor();
+      request.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest).result;
+        if (cursor) {
+          const page = cursor.value as PageDoc;
+          if (
+            page.schema === "excalibooks.page" &&
+            page.version === 1 &&
+            page.notebookId === notebookId
+          ) {
+            numbers.push(page.pageNumber);
+          }
+          cursor.continue();
+        } else {
+          resolve(numbers);
+        }
+      };
+      request.onerror = () =>
+        reject(request.error ?? new Error("Failed to scan pages"));
+    });
+
+    const present = new Set(existingNumbers);
+    let created = 0;
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+      if (!present.has(pageNumber)) {
+        store.put(
+          createPageDoc(notebookId, pageNumber),
+          pageKey(notebookId, pageNumber),
+        );
+        created++;
+      }
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Failed to seed pages"));
+      tx.onabort = () => reject(tx.error ?? new Error("Failed to seed pages"));
+    });
+
+    return created;
   }
 
   async loadPage(
@@ -122,6 +190,99 @@ export class IndexedDbStorage implements WhiteboardStorage {
     const tx = db.transaction(ASSET_STORE, "readonly");
     const value = await requestToPromise(tx.objectStore(ASSET_STORE).get(id));
     return (value as AssetRecord | undefined)?.blob ?? null;
+  }
+
+  async getAllPagesPreview(notebookId: string): Promise<PageDoc[]> {
+    const db = await openDatabase();
+    const tx = db.transaction(PAGE_STORE, "readonly");
+    const store = tx.objectStore(PAGE_STORE);
+    const pages: PageDoc[] = [];
+
+    return new Promise((resolve, reject) => {
+      const request = store.openCursor();
+      request.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest).result;
+        if (cursor) {
+          const page = cursor.value as PageDoc;
+          if (
+            page.schema === "excalibooks.page" &&
+            page.version === 1 &&
+            page.notebookId === notebookId
+          ) {
+            pages.push(page);
+          }
+          cursor.continue();
+        } else {
+          resolve(pages);
+        }
+      };
+      request.onerror = () =>
+        reject(request.error ?? new Error("Failed to retrieve pages"));
+    });
+  }
+
+  async getPageSummaries(notebookId: string): Promise<PageSummary[]> {
+    const db = await openDatabase();
+    const tx = db.transaction(PAGE_STORE, "readonly");
+    const store = tx.objectStore(PAGE_STORE);
+    const summaries: PageSummary[] = [];
+
+    return new Promise((resolve, reject) => {
+      const request = store.openCursor();
+      request.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest).result;
+        if (cursor) {
+          const page = cursor.value as PageDoc;
+          if (
+            page.schema === "excalibooks.page" &&
+            page.version === 1 &&
+            page.notebookId === notebookId
+          ) {
+            summaries.push({
+              pageNumber: page.pageNumber,
+              name: page.name,
+              favorite: page.favorite === true,
+              hasContent: page.elements.length > 0,
+              updatedAt: page.updatedAt,
+            });
+          }
+          cursor.continue();
+        } else {
+          summaries.sort((a, b) => a.pageNumber - b.pageNumber);
+          resolve(summaries);
+        }
+      };
+      request.onerror = () =>
+        reject(request.error ?? new Error("Failed to retrieve page summaries"));
+    });
+  }
+
+  async savePageSnapshot(snapshot: PageSnapshot): Promise<void> {
+    const db = await openDatabase();
+    const tx = db.transaction(SNAPSHOT_STORE, "readwrite");
+    await requestToPromise(
+      tx
+        .objectStore(SNAPSHOT_STORE)
+        .put(snapshot, pageKey(snapshot.notebookId, snapshot.pageNumber)),
+    );
+  }
+
+  async getPageSnapshot(
+    notebookId: string,
+    pageNumber: number,
+  ): Promise<PageSnapshot | null> {
+    const db = await openDatabase();
+    const tx = db.transaction(SNAPSHOT_STORE, "readonly");
+    const value = await requestToPromise(
+      tx.objectStore(SNAPSHOT_STORE).get(pageKey(notebookId, pageNumber)),
+    );
+    if (!value) {
+      return null;
+    }
+    const snapshot = value as PageSnapshot;
+    return snapshot.schema === "excalibooks.snapshot" && snapshot.version === 1
+      ? snapshot
+      : null;
   }
 }
 

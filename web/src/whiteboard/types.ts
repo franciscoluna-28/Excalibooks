@@ -137,10 +137,29 @@ export interface PageDoc {
   notebookId: string;
   pageNumber: number;
   name?: string;
+  favorite?: boolean;
   size: PageSize;
   background: string;
   elements: SceneElement[];
   updatedAt: string;
+}
+
+export interface PageSummary {
+  pageNumber: number;
+  name?: string;
+  favorite: boolean;
+  hasContent: boolean;
+  updatedAt: string;
+}
+
+export interface PageSnapshot {
+  schema: "excalibooks.snapshot";
+  version: 1;
+  notebookId: string;
+  pageNumber: number;
+  svg: string;
+  sourceUpdatedAt: string;
+  createdAt: string;
 }
 
 export interface TextEditRequest {
@@ -185,4 +204,11 @@ export interface WhiteboardStorage {
   savePage: (page: PageDoc) => Promise<void>;
   putAsset: (id: string, blob: Blob) => Promise<void>;
   getAsset: (id: string) => Promise<Blob | null>;
+  seedMissingPages: (notebookId: string, pageCount: number) => Promise<number>;
+  getPageSummaries: (notebookId: string) => Promise<PageSummary[]>;
+  savePageSnapshot: (snapshot: PageSnapshot) => Promise<void>;
+  getPageSnapshot: (
+    notebookId: string,
+    pageNumber: number,
+  ) => Promise<PageSnapshot | null>;
 }

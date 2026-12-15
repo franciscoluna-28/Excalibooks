@@ -16,11 +16,11 @@ import type {
 } from "@/whiteboard/types";
 
 const DB_NAME = "excalibooks-whiteboard";
-const STORES = ["meta", "pages", "assets"] as const;
+const STORES = ["meta", "pages", "assets", "snapshots"] as const;
 
 function openRawDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
 
     request.onupgradeneeded = () => {
       const database = request.result;
@@ -51,7 +51,7 @@ async function clearDatabase(): Promise<void> {
 }
 
 async function writeRaw(
-  store: "meta" | "pages" | "assets",
+  store: "meta" | "pages" | "assets" | "snapshots",
   value: unknown,
   key: IDBValidKey,
 ): Promise<void> {
@@ -67,7 +67,7 @@ async function writeRaw(
 }
 
 async function readRaw(
-  store: "meta" | "pages" | "assets",
+  store: "meta" | "pages" | "assets" | "snapshots",
   key: IDBValidKey,
 ): Promise<unknown> {
   const database = await openRawDatabase();
@@ -118,7 +118,13 @@ describe("IndexedDbStorage", () => {
     expect(loadedFirst?.elements).toHaveLength(1);
     expect(loadedFirst?.elements[0].type).toBe("rectangle");
     expect(loadedSecond?.elements).toHaveLength(0);
-    expect(await whiteboardStorage.loadPage(notebook.id, 3)).toBeNull();
+    expect(await whiteboardStorage.loadPage(notebook.id, 3)).not.toBeNull();
+    expect(
+      (await whiteboardStorage.loadPage(notebook.id, 3))?.elements,
+    ).toHaveLength(0);
+    expect(
+      await whiteboardStorage.getAllPagesPreview(notebook.id),
+    ).toHaveLength(200);
   });
 
   it("isolates pages from different notebooks at the same page number", async () => {
@@ -167,6 +173,94 @@ describe("IndexedDbStorage", () => {
 
   it("returns null when no notebook has been stored", async () => {
     expect(await whiteboardStorage.loadNotebook()).toBeNull();
+  });
+
+  it("seeds all pages when creating a notebook and tops up existing ones", async () => {
+    const notebook = createNotebookMeta({ id: "seed-test", pageCount: 5 });
+
+    await whiteboardStorage.saveNotebook(notebook);
+    expect(
+      await whiteboardStorage.getAllPagesPreview(notebook.id),
+    ).toHaveLength(5);
+
+    const partial = createPageDoc(notebook.id, 2, { name: "Kept" });
+    partial.elements.push(rectangleElement());
+    await whiteboardStorage.savePage(partial);
+
+    const created = await whiteboardStorage.seedMissingPages(notebook.id, 5);
+    expect(created).toBe(0);
+
+    const createdMore = await whiteboardStorage.seedMissingPages(
+      notebook.id,
+      8,
+    );
+    expect(createdMore).toBe(3);
+
+    const kept = await whiteboardStorage.loadPage(notebook.id, 2);
+    expect(kept?.name).toBe("Kept");
+    expect(kept?.elements).toHaveLength(1);
+    expect(await whiteboardStorage.loadPage(notebook.id, 8)).not.toBeNull();
+    expect(await whiteboardStorage.loadPage(notebook.id, 9)).toBeNull();
+  });
+
+  it("returns lightweight page summaries without elements", async () => {
+    const notebook = createNotebookMeta({ id: "summary-test", pageCount: 3 });
+    await whiteboardStorage.saveNotebook(notebook);
+
+    const page = createPageDoc(notebook.id, 2, {
+      name: "Notes",
+      favorite: true,
+    });
+    page.elements.push(rectangleElement());
+    await whiteboardStorage.savePage(page);
+
+    const summaries = await whiteboardStorage.getPageSummaries(notebook.id);
+
+    expect(summaries).toHaveLength(3);
+    expect(summaries.map((row) => row.pageNumber)).toEqual([1, 2, 3]);
+    expect(summaries[1]).toMatchObject({
+      pageNumber: 2,
+      name: "Notes",
+      favorite: true,
+      hasContent: true,
+    });
+    expect(summaries[0]).toMatchObject({
+      pageNumber: 1,
+      favorite: false,
+      hasContent: false,
+    });
+    expect(summaries[0]).not.toHaveProperty("elements");
+  });
+
+  it("persists and loads page snapshots", async () => {
+    const notebook = createNotebookMeta({ id: "snapshot-test", pageCount: 2 });
+    await whiteboardStorage.saveNotebook(notebook);
+
+    expect(await whiteboardStorage.getPageSnapshot(notebook.id, 1)).toBeNull();
+
+    const snapshot = {
+      schema: "excalibooks.snapshot" as const,
+      version: 1 as const,
+      notebookId: notebook.id,
+      pageNumber: 1,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      sourceUpdatedAt: "2026-01-01T00:00:00.000Z",
+      createdAt: "2026-01-01T00:00:01.000Z",
+    };
+    await whiteboardStorage.savePageSnapshot(snapshot);
+
+    const loaded = await whiteboardStorage.getPageSnapshot(notebook.id, 1);
+    expect(loaded).toEqual(snapshot);
+    expect(await whiteboardStorage.getPageSnapshot(notebook.id, 2)).toBeNull();
+
+    await whiteboardStorage.savePageSnapshot({
+      ...snapshot,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>',
+      sourceUpdatedAt: "2026-01-02T00:00:00.000Z",
+    });
+    const updated = await whiteboardStorage.getPageSnapshot(notebook.id, 1);
+    expect(updated?.sourceUpdatedAt).toBe("2026-01-02T00:00:00.000Z");
+    expect(updated?.svg).toContain("rect");
   });
 
   it("persists assets and rejects unsupported schema versions", async () => {

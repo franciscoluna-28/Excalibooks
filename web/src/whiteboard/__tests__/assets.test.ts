@@ -11,11 +11,11 @@ import {
 import { whiteboardStorage } from "@/whiteboard/storage";
 
 const DB_NAME = "excalibooks-whiteboard";
-const STORES = ["meta", "pages", "assets"] as const;
+const STORES = ["meta", "pages", "assets", "snapshots"] as const;
 
 function openRawDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
 
     request.onupgradeneeded = () => {
       const database = request.result;
