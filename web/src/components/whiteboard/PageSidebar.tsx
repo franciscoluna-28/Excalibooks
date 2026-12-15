@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, Star, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,14 +16,13 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { usePageSnapshots, usePageSummaries } from "@/hooks/use-page-sidebar";
 import { cn } from "@/lib/utils";
 import { getPageLabel, normalizePageName } from "@/whiteboard/defaults";
-import { whiteboardStorage } from "@/whiteboard/storage";
-import type { PageSummary } from "@/whiteboard/types";
-
-const THUMB_CACHE_LIMIT = 60;
+import type { PageSummary, WhiteboardStorage } from "@/whiteboard/types";
 
 interface PageSidebarProps {
+  storage: WhiteboardStorage;
   notebookId: string;
   pageCount: number;
   activePageNumber: number;
@@ -32,58 +31,8 @@ interface PageSidebarProps {
   summariesVersion: number;
 }
 
-function useSnapshots(
-  notebookId: string,
-  visible: PageSummary[],
-  version: number,
-): Map<number, string> {
-  const [svgByPage, setSvgByPage] = useState<Map<number, string>>(new Map());
-
-  // TODO: Put this duct tape in a proper file
-  useEffect(() => {
-    if (!notebookId || visible.length === 0) {
-      return;
-    }
-    let cancelled = false;
-    const refresh = version;
-
-    const load = async () => {
-      const next = new Map<number, string>();
-      const limited = visible.slice(0, THUMB_CACHE_LIMIT);
-      await Promise.all(
-        limited.map(async (summary) => {
-          try {
-            const snapshot = await whiteboardStorage.getPageSnapshot(
-              notebookId,
-              summary.pageNumber,
-            );
-            if (snapshot) {
-              next.set(summary.pageNumber, snapshot.svg);
-            }
-          } catch {}
-        }),
-      );
-      if (!cancelled && refresh >= 0) {
-        setSvgByPage((prev) => {
-          const merged = new Map(prev);
-          for (const [key, value] of next) {
-            merged.set(key, value);
-          }
-          return merged;
-        });
-      }
-    };
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [notebookId, version, visible]);
-
-  return svgByPage;
-}
-
 export function PageSidebar({
+  storage,
   notebookId,
   pageCount,
   activePageNumber,
@@ -91,33 +40,10 @@ export function PageSidebar({
   onToggleFavorite,
   summariesVersion,
 }: PageSidebarProps) {
-  const [summaries, setSummaries] = useState<PageSummary[]>([]);
   const [filter, setFilter] = useState<"all" | "favorites">("all");
   const [query, setQuery] = useState("");
 
-  // TODO: Delegate this business logic to a service and simplify.
-  useEffect(() => {
-    if (!notebookId) {
-      return;
-    }
-    const refresh = summariesVersion;
-    let cancelled = false;
-    void whiteboardStorage
-      .getPageSummaries(notebookId)
-      .then((rows) => {
-        if (!cancelled && refresh >= 0) {
-          setSummaries(rows);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSummaries([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [notebookId, summariesVersion]);
+  const summaries = usePageSummaries(storage, notebookId, summariesVersion);
 
   const visible = useMemo(() => {
     const rows =
@@ -157,7 +83,7 @@ export function PageSidebar({
     return searched;
   }, [summaries, filter, pageCount, query]);
 
-  const thumbnails = useSnapshots(notebookId, visible, summariesVersion);
+  const thumbnails = usePageSnapshots(storage, notebookId, pageCount);
   const searching = query.trim().length > 0;
 
   return (
