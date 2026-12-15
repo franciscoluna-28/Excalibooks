@@ -64,7 +64,7 @@ export function Toolbar({
             key={item.tool}
             type="button"
             size="icon-sm"
-            variant={active ? "secondary" : "ghost"}
+            variant={active ? "ghostActive" : "ghost"}
             aria-label={item.label}
             aria-pressed={active}
             title={item.label}
