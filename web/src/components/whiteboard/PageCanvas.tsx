@@ -219,7 +219,7 @@ export function PageCanvas({
             zIndex: 20,
             margin: 0,
             padding: 0,
-            border: "1px solid #6965db",
+            border: "1px solid var(--color-wb-accent)",
             outline: "none",
             resize: "none",
             overflow: "hidden",

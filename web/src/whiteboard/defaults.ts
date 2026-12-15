@@ -90,7 +90,7 @@ export const APP_DEFAULTS = {
     fitPadding: 24,
   },
   transformer: {
-    accentColor: "#6965db",
+    accentColor: "oklch(0.5854 0.2041 277.1173)",
     handleSize: 4,
     handleHitSize: 12,
     handleStrokeWidth: 1,

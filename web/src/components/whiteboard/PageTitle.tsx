@@ -61,7 +61,7 @@ export function PageTitle({
         }
       }}
       className={cn(
-        "w-full min-w-0 rounded-md bg-transparent px-2 py-1 text-center text-sm outline-none transition-colors placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:bg-muted/50 focus:text-foreground",
+        "w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 py-1 text-center text-sm outline-none transition-[color,box-shadow] duration-200 placeholder:text-muted-foreground/60 hover:bg-muted/40 focus-visible:border-ring focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30",
         active ? "font-medium text-foreground" : "text-muted-foreground",
       )}
     />

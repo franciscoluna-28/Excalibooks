@@ -2,8 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { PageCanvas } from "@/components/whiteboard/PageCanvas";
 import { PageNav } from "@/components/whiteboard/PageNav";
+import { PageSidebar } from "@/components/whiteboard/PageSidebar";
 import { PageTitle } from "@/components/whiteboard/PageTitle";
 import { Toolbar } from "@/components/whiteboard/Toolbar";
 import { cn } from "@/lib/utils";
@@ -28,6 +35,7 @@ import {
   type SpreadSnapshot,
 } from "@/whiteboard/history";
 import { whiteboardStorage } from "@/whiteboard/storage";
+import { renderPageToSvg } from "@/whiteboard/svg";
 import type {
   CommitReason,
   ElementTransferRequest,
@@ -37,6 +45,9 @@ import type {
   Tool,
   TransferDirection,
 } from "@/whiteboard/types";
+
+const SIDEBAR_OPEN_KEY = "excalibooks.sidebarOpen";
+const SNAPSHOT_INTERVAL_MS = 5000;
 
 type SaveStatus = "loading" | "saving" | "saved" | "error";
 
@@ -109,6 +120,8 @@ export function ExperimentView() {
   const [transferTargetPage, setTransferTargetPage] = useState<number | null>(
     null,
   );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [summariesVersion, setSummariesVersion] = useState(0);
 
   const pagesRef = useRef(pages);
   const metaRef = useRef(meta);
@@ -118,6 +131,7 @@ export function ExperimentView() {
   const saveTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const pendingSaves = useRef(new Map<number, PageDoc>());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const snapshotTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   if (!historyRef.current) {
     historyRef.current = new SpreadHistory();
@@ -128,6 +142,16 @@ export function ExperimentView() {
   activePageNumberRef.current = activePageNumber;
 
   useEffect(() => {
+    const stored = window.localStorage.getItem(SIDEBAR_OPEN_KEY);
+    setSidebarOpen(stored === "1");
+  }, []);
+
+  const handleSidebarOpenChange = (open: boolean) => {
+    setSidebarOpen(open);
+    window.localStorage.setItem(SIDEBAR_OPEN_KEY, open ? "1" : "0");
+  };
+
+  useEffect(() => {
     let cancelled = false;
 
     const start = async () => {
@@ -135,6 +159,13 @@ export function ExperimentView() {
       if (!notebook) {
         notebook = createNotebookMeta();
         await whiteboardStorage.saveNotebook(notebook);
+      } else {
+        // TEMPORARY: backfill full page set for notebooks created before
+        // storage-level seeding. Remove once existing books are migrated.
+        await whiteboardStorage.seedMissingPages(
+          notebook.id,
+          notebook.pageCount,
+        );
       }
       const spread = await loadSpreadPages(notebook);
       if (cancelled) {
@@ -169,11 +200,66 @@ export function ExperimentView() {
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("pagehide", flushPendingSaves);
 
+    const captureSnapshot = async () => {
+      const currentMeta = metaRef.current;
+      const pageNumber = activePageNumberRef.current;
+      const page = pagesRef.current[pageNumber];
+      if (!currentMeta || !page) {
+        return;
+      }
+      try {
+        const existing = await whiteboardStorage.getPageSnapshot(
+          currentMeta.id,
+          pageNumber,
+        );
+        const upToDate =
+          existing &&
+          existing.sourceUpdatedAt === page.updatedAt &&
+          existing.svg.includes('width="100%"');
+        if (upToDate) {
+          return;
+        }
+        const svg = await renderPageToSvg(page, {
+          resolveAsset: async (assetId) => {
+            const blob = await whiteboardStorage.getAsset(assetId);
+            if (!blob) {
+              return null;
+            }
+            return await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () =>
+                reject(reader.error ?? new Error("Failed to read asset"));
+              reader.readAsDataURL(blob);
+            });
+          },
+        });
+        await whiteboardStorage.savePageSnapshot({
+          schema: "excalibooks.snapshot",
+          version: 1,
+          notebookId: currentMeta.id,
+          pageNumber,
+          svg,
+          sourceUpdatedAt: page.updatedAt,
+          createdAt: nowIso(),
+        });
+        setSummariesVersion((version) => version + 1);
+      } catch {}
+    };
+
+    snapshotTimerRef.current = setInterval(() => {
+      void captureSnapshot();
+    }, SNAPSHOT_INTERVAL_MS);
+
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("pagehide", flushPendingSaves);
       flushPendingSaves();
+      if (snapshotTimerRef.current) {
+        clearInterval(snapshotTimerRef.current);
+        snapshotTimerRef.current = null;
+      }
       for (const timer of saveTimers.current.values()) {
         clearTimeout(timer);
       }
@@ -257,6 +343,7 @@ export function ExperimentView() {
     pagesRef.current = nextPages;
     setPages(nextPages);
     scheduleSave(updated);
+    setSummariesVersion((version) => version + 1);
   };
 
   const handleReady = (pageNumber: number, engine: WhiteboardEngine | null) => {
@@ -285,6 +372,72 @@ export function ExperimentView() {
     metaRef.current = nextMeta;
     setMeta(nextMeta);
     void whiteboardStorage.saveNotebook(nextMeta);
+  };
+
+  const goToPage = async (pageNumber: number) => {
+    const current = metaRef.current;
+    if (!current) {
+      return;
+    }
+    const clamped = clamp(pageNumber, 1, current.pageCount);
+    const nextSpread = Math.floor((clamped - 1) / 2);
+    const sameSpread = nextSpread === current.spreadIndex;
+    const nextMeta: NotebookMeta = {
+      ...current,
+      spreadIndex: nextSpread,
+      activePageNumber: clamped,
+      updatedAt: nowIso(),
+    };
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+    historyRef.current?.clear();
+    setTransferTargetPage(null);
+    setStatus("saving");
+    try {
+      if (!sameSpread) {
+        const nextPages = await loadSpreadPages(nextMeta);
+        setPages(nextPages);
+        pagesRef.current = nextPages;
+      }
+      activePageNumberRef.current = clamped;
+      setActivePageNumber(clamped);
+      await whiteboardStorage.saveNotebook(nextMeta);
+      setStatus("saved");
+      setSummariesVersion((version) => version + 1);
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  const handleToggleFavorite = (pageNumber: number, favorite: boolean) => {
+    const apply = (current: PageDoc) => {
+      const updated: PageDoc = { ...current, updatedAt: nowIso() };
+      if (favorite) {
+        updated.favorite = true;
+      } else {
+        delete updated.favorite;
+      }
+      const nextPages = { ...pagesRef.current, [pageNumber]: updated };
+      pagesRef.current = nextPages;
+      setPages(nextPages);
+      scheduleSave(updated);
+      setSummariesVersion((version) => version + 1);
+    };
+
+    const inMemory = pagesRef.current[pageNumber];
+    if (inMemory) {
+      apply(inMemory);
+      return;
+    }
+    const notebookId = metaRef.current?.id;
+    if (!notebookId) {
+      return;
+    }
+    void whiteboardStorage.loadPage(notebookId, pageNumber).then((page) => {
+      if (page) {
+        apply(page);
+      }
+    });
   };
 
   const applySpreadSnapshot = (snapshot: SpreadSnapshot) => {
@@ -452,28 +605,7 @@ export function ExperimentView() {
     if (nextIndex === current.spreadIndex) {
       return;
     }
-    const nextMeta: NotebookMeta = {
-      ...current,
-      spreadIndex: nextIndex,
-      activePageNumber: nextIndex * 2 + 1,
-      updatedAt: nowIso(),
-    };
-    metaRef.current = nextMeta;
-    setMeta(nextMeta);
-    historyRef.current?.clear();
-    setTransferTargetPage(null);
-    setStatus("saving");
-    try {
-      const nextPages = await loadSpreadPages(nextMeta);
-      setPages(nextPages);
-      pagesRef.current = nextPages;
-      activePageNumberRef.current = nextMeta.activePageNumber;
-      setActivePageNumber(nextMeta.activePageNumber);
-      await whiteboardStorage.saveNotebook(nextMeta);
-      setStatus("saved");
-    } catch {
-      setStatus("error");
-    }
+    await goToPage(nextIndex * 2 + 1);
   };
 
   const withEngine = (action: (engine: WhiteboardEngine) => void) => {
@@ -531,93 +663,116 @@ export function ExperimentView() {
         : "Saved locally";
 
   return (
-    <main className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#fafafa]">
-      <div className="pointer-events-none absolute left-5 top-4 text-xs text-muted-foreground">
-        Pages {pageNumbers[0]}–{pageNumbers[1]} of {meta.pageCount}
-      </div>
-      <div className="pointer-events-none absolute right-5 top-4 text-xs text-muted-foreground">
-        {statusLabel}
-      </div>
-
-      <div className="relative flex flex-1 items-center justify-center px-32">
-        <PageNav
-          direction="previous"
-          disabled={meta.spreadIndex <= 0}
-          onClick={() => void moveSpread(-1)}
-          className="absolute left-8 top-1/2 -translate-y-1/2"
+    <TooltipProvider delay={300}>
+      <SidebarProvider
+        open={sidebarOpen}
+        onOpenChange={handleSidebarOpenChange}
+        defaultOpen={false}
+        className="h-dvh overflow-hidden"
+      >
+        <PageSidebar
+          notebookId={meta.id}
+          pageCount={meta.pageCount}
+          activePageNumber={activePageNumber}
+          onNavigate={(pageNumber) => void goToPage(pageNumber)}
+          onToggleFavorite={handleToggleFavorite}
+          summariesVersion={summariesVersion}
         />
-        <div className="flex h-full min-h-0 items-center justify-center gap-8 py-12">
-          {pageNumbers.map((pageNumber) => {
-            const page = pages[pageNumber];
-            if (!page) {
-              return null;
-            }
-            const active = pageNumber === activePageNumber;
-            const transferTarget = pageNumber === transferTargetPage;
-            return (
-              <div key={pageNumber} className="flex flex-col gap-2">
-                <PageTitle
-                  pageNumber={pageNumber}
-                  name={page.name}
-                  active={active}
-                  onRename={handleRenamePage}
-                />
-                <div
-                  className={cn(
-                    "relative aspect-[2/3] h-[min(72vh,760px)] min-h-[420px] overflow-hidden rounded-xl border bg-white shadow-sm",
-                    active && !transferTarget && "ring-2 ring-[#6965db]/40",
-                    transferTarget && "ring-2 ring-[#6965db]",
-                  )}
-                >
-                  <PageCanvas
-                    page={page}
-                    active={active}
-                    tool={tool}
-                    onActivate={handleActivate}
-                    onCommit={handleCommit}
-                    onToolChange={setTool}
-                    onReady={handleReady}
-                    onTransferRequest={handleTransferRequest}
-                    onTransferHover={handleTransferHover}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <PageNav
-          direction="next"
-          disabled={meta.spreadIndex >= lastSpread}
-          onClick={() => void moveSpread(1)}
-          className="absolute right-8 top-1/2 -translate-y-1/2"
-        />
-      </div>
 
-      <div className="flex justify-center pb-5">
-        <Toolbar
-          tool={tool}
-          onToolChange={setTool}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onImage={() => fileInputRef.current?.click()}
-          onSendToBack={() =>
-            withEngine((engine) => engine.sendSelectionToBack())
-          }
-          onBringToFront={() =>
-            withEngine((engine) => engine.bringSelectionToFront())
-          }
-          onZoomIn={() => withEngine((engine) => engine.zoomIn())}
-          onZoomOut={() => withEngine((engine) => engine.zoomOut())}
-        />
-      </div>
+        <SidebarInset className="relative min-w-0 overflow-hidden bg-background">
+          <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
+            <SidebarTrigger />
+            <span className="text-xs text-muted-foreground">
+              Pages {pageNumbers[0]}–{pageNumbers[1]} of {meta.pageCount}
+            </span>
+          </div>
+          <div className="pointer-events-none absolute right-5 top-4 text-xs text-muted-foreground">
+            {statusLabel}
+          </div>
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(event) => void handleImageFile(event)}
-      />
-    </main>
+          <div className="relative flex flex-1 items-center justify-center px-16">
+            <div className="absolute left-2 top-1/2 z-10 -translate-y-1/2">
+              <PageNav
+                direction="previous"
+                disabled={meta.spreadIndex <= 0}
+                onClick={() => void moveSpread(-1)}
+              />
+            </div>
+            <div className="flex h-full min-h-0 items-center justify-center gap-8 py-12">
+              {pageNumbers.map((pageNumber) => {
+                const page = pages[pageNumber];
+                if (!page) {
+                  return null;
+                }
+                const active = pageNumber === activePageNumber;
+                const transferTarget = pageNumber === transferTargetPage;
+                return (
+                  <div key={pageNumber} className="flex flex-col gap-2">
+                    <PageTitle
+                      pageNumber={pageNumber}
+                      name={page.name}
+                      active={active}
+                      onRename={handleRenamePage}
+                    />
+                    <div
+                      className={cn(
+                        "relative aspect-2/3 h-[min(72vh,760px)] min-h-105 overflow-hidden rounded-xl border bg-card shadow-sm",
+                        active && !transferTarget && "ring-2 ring-wb-accent/40",
+                        transferTarget && "ring-2 ring-wb-accent",
+                      )}
+                    >
+                      <PageCanvas
+                        page={page}
+                        active={active}
+                        tool={tool}
+                        onActivate={handleActivate}
+                        onCommit={handleCommit}
+                        onToolChange={setTool}
+                        onReady={handleReady}
+                        onTransferRequest={handleTransferRequest}
+                        onTransferHover={handleTransferHover}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="absolute right-2 top-1/2 z-10 -translate-y-1/2">
+              <PageNav
+                direction="next"
+                disabled={meta.spreadIndex >= lastSpread}
+                onClick={() => void moveSpread(1)}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-center pb-5">
+            <Toolbar
+              tool={tool}
+              onToolChange={setTool}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onImage={() => fileInputRef.current?.click()}
+              onSendToBack={() =>
+                withEngine((engine) => engine.sendSelectionToBack())
+              }
+              onBringToFront={() =>
+                withEngine((engine) => engine.bringSelectionToFront())
+              }
+              onZoomIn={() => withEngine((engine) => engine.zoomIn())}
+              onZoomOut={() => withEngine((engine) => engine.zoomOut())}
+            />
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(event) => void handleImageFile(event)}
+          />
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }
