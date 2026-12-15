@@ -68,7 +68,7 @@ export function PageSidebar({
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search pages…"
                   aria-label="Search pages by title"
-                  className="h-8 rounded-md bg-muted/40 pl-8 pr-8 text-sm"
+                  className="h-8 rounded-md border border-input bg-muted/40 pl-8 pr-8 text-sm [&::-webkit-search-cancel-button]:hidden"
                 />
                 {searching ? (
                   <Button
@@ -134,7 +134,7 @@ export function PageSidebar({
                           onClick={() => onNavigate(summary.pageNumber)}
                         >
                           <span
-                            className="relative flex h-16 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-card"
+                            className="relative flex h-16 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-card"
                             aria-hidden
                           >
                             {svg ? (
