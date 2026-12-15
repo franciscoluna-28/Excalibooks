@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { getPageLabel } from "@/whiteboard/defaults";
 import type { PageSummary, WhiteboardStorage } from "@/whiteboard/types";
 
 /** Maximum number of page thumbnails fetched per notebook. */
@@ -111,4 +112,76 @@ export function usePageSnapshots(
   }, [storage, notebookId, pageCount]);
 
   return svgByPage;
+}
+
+/**
+ * Filter and search state for the sidebar page list.
+ *
+ * Applies, in order: the favorites filter, then the text query (matches
+ * against the page label, raw name, and page number). While summaries are
+ * still loading and no filter/query is active, synthesizes placeholder rows
+ * for `1..pageCount` so the list renders immediately.
+ *
+ * Pure state and derivation — no storage, no effects.
+ *
+ * @param summaries - Full page list from {@link usePageSummaries}.
+ * @param pageCount - Total pages, used for the loading placeholder rows.
+ * @returns The filter/query controls plus the derived `visible` rows and a
+ * `searching` flag for empty-state messaging.
+ */
+export function usePageFilter(
+  summaries: PageSummary[],
+  pageCount: number,
+): {
+  query: string;
+  setQuery: (value: string) => void;
+  filter: "all" | "favorites";
+  setFilter: (value: "all" | "favorites") => void;
+  visible: PageSummary[];
+  searching: boolean;
+} {
+  const [filter, setFilter] = useState<"all" | "favorites">("all");
+  const [query, setQuery] = useState("");
+
+  const visible = useMemo(() => {
+    const rows =
+      filter === "favorites"
+        ? summaries.filter((row) => row.favorite)
+        : summaries;
+    const trimmed = query.trim().toLowerCase();
+    const searched =
+      trimmed.length === 0
+        ? rows
+        : rows.filter((row) => {
+            const label = getPageLabel({
+              pageNumber: row.pageNumber,
+              name: row.name,
+            });
+            return (
+              label.toLowerCase().includes(trimmed) ||
+              (row.name?.toLowerCase().includes(trimmed) ?? false) ||
+              String(row.pageNumber).includes(trimmed)
+            );
+          });
+    if (searched.length > 0) {
+      return searched;
+    }
+    if (filter === "all" && trimmed.length === 0 && summaries.length === 0) {
+      return Array.from(
+        { length: pageCount },
+        (_, index): PageSummary => ({
+          pageNumber: index + 1,
+          name: undefined,
+          favorite: false,
+          hasContent: false,
+          updatedAt: "",
+        }),
+      );
+    }
+    return searched;
+  }, [summaries, filter, pageCount, query]);
+
+  const searching = query.trim().length > 0;
+
+  return { query, setQuery, filter, setFilter, visible, searching };
 }

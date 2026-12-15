@@ -1,7 +1,6 @@
 "use client";
 
 import { Search, Star, X } from "lucide-react";
-import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,10 +15,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { usePageSnapshots, usePageSummaries } from "@/hooks/use-page-sidebar";
+import {
+  usePageFilter,
+  usePageSnapshots,
+  usePageSummaries,
+} from "@/hooks/use-page-sidebar";
 import { cn } from "@/lib/utils";
 import { getPageLabel, normalizePageName } from "@/whiteboard/defaults";
-import type { PageSummary, WhiteboardStorage } from "@/whiteboard/types";
+import type { WhiteboardStorage } from "@/whiteboard/types";
 
 interface PageSidebarProps {
   storage: WhiteboardStorage;
@@ -40,51 +43,10 @@ export function PageSidebar({
   onToggleFavorite,
   summariesVersion,
 }: PageSidebarProps) {
-  const [filter, setFilter] = useState<"all" | "favorites">("all");
-  const [query, setQuery] = useState("");
-
   const summaries = usePageSummaries(storage, notebookId, summariesVersion);
-
-  const visible = useMemo(() => {
-    const rows =
-      filter === "favorites"
-        ? summaries.filter((row) => row.favorite)
-        : summaries;
-    const trimmed = query.trim().toLowerCase();
-    const searched =
-      trimmed.length === 0
-        ? rows
-        : rows.filter((row) => {
-            const label = getPageLabel({
-              pageNumber: row.pageNumber,
-              name: row.name,
-            });
-            return (
-              label.toLowerCase().includes(trimmed) ||
-              (row.name?.toLowerCase().includes(trimmed) ?? false) ||
-              String(row.pageNumber).includes(trimmed)
-            );
-          });
-    if (searched.length > 0) {
-      return searched;
-    }
-    if (filter === "all" && trimmed.length === 0 && summaries.length === 0) {
-      return Array.from(
-        { length: pageCount },
-        (_, index): PageSummary => ({
-          pageNumber: index + 1,
-          name: undefined,
-          favorite: false,
-          hasContent: false,
-          updatedAt: "",
-        }),
-      );
-    }
-    return searched;
-  }, [summaries, filter, pageCount, query]);
-
+  const { query, setQuery, filter, setFilter, visible, searching } =
+    usePageFilter(summaries, pageCount);
   const thumbnails = usePageSnapshots(storage, notebookId, pageCount);
-  const searching = query.trim().length > 0;
 
   return (
     <Sidebar collapsible="offcanvas">
