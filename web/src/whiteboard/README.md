@@ -19,6 +19,7 @@ history.ts     spread-level snapshot history
 rough.ts       roughjs drawable generation and Konva-context rendering
 storage.ts     WhiteboardStorage + IndexedDB implementation
 assets.ts      asset blob → object URL cache
+clipboard.ts   in-memory element clipboard + paste preparation
 engine.ts      Konva integration, tools, camera, text, resize, commit flow
 index.ts       public exports
 ```
@@ -42,6 +43,10 @@ const engine = new WhiteboardEngine({
     onToolChange(tool) {
       // the engine switched itself back to select after a create
     },
+    onContextMenuRequest(request) {
+      // right-click: request.screenX/screenY for the menu position,
+      // request.pagePoint for paste target, request.hasElement for the variant
+    },
   },
 });
 ```
@@ -51,12 +56,52 @@ Public methods:
 - `setTool(tool)`, `setActive(active)`
 - `fitPage()`
 - `deleteSelection()`
+- `copySelection()`, `cutSelection()`, `pasteElements(elements, at?)`
+- `selectAll()`
 - `bringSelectionToFront()`, `sendSelectionToBack()`
 - `replaceElements(elements, selectedIds?)`
 - `insertImage({ assetId, url, width, height })`
 - `registerImageAsset(assetId, url)`
 - `beginTextEdit(elementId)`, `commitText(elementId, value)`
 - `destroy()`
+
+## Clipboard
+
+`clipboard.ts` holds copied elements in a module-level variable: in-memory only,
+shared across pages of the notebook, and lost on page reload. It deliberately
+does not touch `navigator.clipboard`, so copy/paste never needs permission and
+never leaks scene data to other tabs or applications. `preparePaste` gives
+pasted copies fresh ids, preserves z-order, places them at the given page point
+(or a 10px offset) and clamps them onto the page.
+
+## Context menu & shortcuts — key choices
+
+- **Never read the clipboard during render.** `reactCompiler: true` treats a
+  zero-arg call like `hasClipboard()` as pure and caches it in a memo slot with
+  no dependencies — computed once at mount (empty) and frozen forever, which
+  kept Paste permanently disabled. The menu reads it in the `onOpenChange`
+  handler and stores it in `useState`, which the compiler tracks as reactive.
+  The same rule applies to any future impure render-time read.
+- **Copying nothing never clears the clipboard.** `copyElements([])` is a
+  no-op, so a stray `⌘C` with an empty selection cannot wipe a copied element.
+- **Right-click never draws.** Konva fires `pointerdown` for any button, so the
+  engine ignores everything except left (0) and middle (1); right-click belongs
+  to the context menu alone. The menu's hit-test is pure geometry
+  (`hitElement`, topmost first), independent of the active tool's Konva
+  listening state.
+- **The menu variant follows the hit target, not the selection.** Right-click
+  on an element selects it first (keeping an existing multi-selection it is
+  part of) and shows cut/copy/paste, z-order and delete; right-click on blank
+  space leaves the selection alone and shows only paste and select all.
+- **Paste targets differ by origin.** Menu paste lands on the right-click page
+  point; keyboard paste keeps the original position with a 10px offset so
+  repeats do not stack exactly. Both are clamped onto the page.
+- **Shortcuts mirror Excalidraw's help dialog** for the features this app
+  ships (clipboard, delete, select all, undo/redo, z-order edges, zoom) and
+  skip nothing else. Z-order uses `⌘⌥]`/`⌘⌥[` on macOS and `⌘⇧]`/`⌘⇧[` on
+  Windows, matched via `event.code` so layout and modifier-driven `event.key`
+  changes cannot break it. Handlers ignore keystrokes aimed at
+  inputs/textareas/contenteditable.
 
 ## Behavioral defaults
 
@@ -89,6 +134,11 @@ Public methods:
 - Back/Next navigation
 - pencil-first toolbar with pencil, eraser, hand, select, image, send to back,
   bring to front, undo, redo, zoom out, and zoom in
+- right-click context menu: cut/copy/paste, bring to front/send to back, delete
+  on an element; paste and select all on blank space
+- Excalidraw keyboard shortcuts: `⌘/Ctrl+X C V A Z`, `Delete`/`Backspace`,
+  `⌘/Ctrl+⇧Z` (and `⌘/Ctrl+Y` on Windows) redo, `⌘/Ctrl+⇧]`/`⌘/Ctrl+⌥]`
+  z-order edges, `⌘/Ctrl++ - 0` zoom
 - active-page zoom percentage in the bottom-left as a read-only indicator
 - IndexedDB persistence
 - no API calls
