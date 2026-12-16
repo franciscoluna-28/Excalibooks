@@ -14,7 +14,7 @@ const META_STORE = "meta";
 const PAGE_STORE = "pages";
 const ASSET_STORE = "assets";
 const SNAPSHOT_STORE = "snapshots";
-const NOTEBOOK_KEY = "notebook";
+const LEGACY_NOTEBOOK_KEY = "notebook";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -63,11 +63,41 @@ function pageKey(notebookId: string, pageNumber: number): string {
 }
 
 export class IndexedDbStorage implements WhiteboardStorage {
-  async loadNotebook(): Promise<NotebookMeta | null> {
+  async listNotebooks(): Promise<NotebookMeta[]> {
+    const db = await openDatabase();
+    const tx = db.transaction(META_STORE, "readonly");
+    const store = tx.objectStore(META_STORE);
+    const notebooks: NotebookMeta[] = [];
+
+    return new Promise((resolve, reject) => {
+      const request = store.openCursor();
+      request.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest).result;
+        if (cursor) {
+          const value = cursor.value as NotebookMeta;
+          if (
+            value &&
+            value.schema === "excalibooks.notebook" &&
+            value.version === 1
+          ) {
+            notebooks.push(value);
+          }
+          cursor.continue();
+        } else {
+          notebooks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          resolve(notebooks);
+        }
+      };
+      request.onerror = () =>
+        reject(request.error ?? new Error("Failed to retrieve notebooks"));
+    });
+  }
+
+  async loadNotebook(notebookId: string): Promise<NotebookMeta | null> {
     const db = await openDatabase();
     const tx = db.transaction(META_STORE, "readonly");
     const value = await requestToPromise(
-      tx.objectStore(META_STORE).get(NOTEBOOK_KEY),
+      tx.objectStore(META_STORE).get(notebookId),
     );
     if (!value) {
       return null;
@@ -82,11 +112,15 @@ export class IndexedDbStorage implements WhiteboardStorage {
     const db = await openDatabase();
     const existingTx = db.transaction(META_STORE, "readonly");
     const existing = await requestToPromise(
-      existingTx.objectStore(META_STORE).get(NOTEBOOK_KEY),
+      existingTx.objectStore(META_STORE).get(meta.id),
     );
 
     const tx = db.transaction(META_STORE, "readwrite");
-    await requestToPromise(tx.objectStore(META_STORE).put(meta, NOTEBOOK_KEY));
+    const store = tx.objectStore(META_STORE);
+    await requestToPromise(store.put(meta, meta.id));
+    if (meta.id !== LEGACY_NOTEBOOK_KEY) {
+      await requestToPromise(store.delete(LEGACY_NOTEBOOK_KEY));
+    }
 
     if (!existing) {
       await this.seedMissingPages(meta.id, meta.pageCount);

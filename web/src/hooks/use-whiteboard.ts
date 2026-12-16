@@ -129,14 +129,15 @@ export function useWhiteboard(storage: WhiteboardStorage) {
     let cancelled = false;
 
     const start = async () => {
-      let notebook = await storage.loadNotebook();
+      const notebooks = await storage.listNotebooks();
+      let notebook = notebooks[0];
       if (!notebook) {
         notebook = createNotebookMeta();
         await storage.saveNotebook(notebook);
-      } else {
-        // TEMPORARY: backfill full page set for notebooks created before
-        // storage-level seeding. Remove once existing books are migrated.
+      } else if (!notebook.pagesSeeded) {
         await storage.seedMissingPages(notebook.id, notebook.pageCount);
+        notebook = { ...notebook, pagesSeeded: true };
+        await storage.saveNotebook(notebook);
       }
       const spread = await loadSpreadPages(storage, notebook);
       if (cancelled) {

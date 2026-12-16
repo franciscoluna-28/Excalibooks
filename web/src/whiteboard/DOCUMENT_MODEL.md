@@ -42,6 +42,7 @@ interface NotebookMeta {
   pageSize: { width: number; height: number };
   spreadIndex: number;      // 0-based
   activePageNumber: number; // 1-based, inside the spread
+  pagesSeeded?: true;       // set once the full page set has been backfilled
   createdAt: string;
   updatedAt: string;
 }
@@ -136,7 +137,8 @@ so the page schema version stays `1`.
 
 ```ts
 interface WhiteboardStorage {
-  loadNotebook(): Promise<NotebookMeta | null>;
+  listNotebooks(): Promise<NotebookMeta[]>;
+  loadNotebook(notebookId: string): Promise<NotebookMeta | null>;
   saveNotebook(meta: NotebookMeta): Promise<void>;
   loadPage(notebookId: string, pageNumber: number): Promise<PageDoc | null>;
   savePage(page: PageDoc): Promise<void>;
@@ -149,9 +151,14 @@ interface WhiteboardStorage {
 
 | Store | Key | Value |
 | --- | --- | --- |
-| `meta` | `"notebook"` | `NotebookMeta` |
+| `meta` | `notebookId` | `NotebookMeta` |
 | `pages` | `${notebookId}:${pageNumber}` | `PageDoc` |
 | `assets` | `assetId` | `{ id, blob, mimeType, createdAt }` |
+
+`meta` records written by older builds under the fixed key `"notebook"` are
+re-keyed to `notebookId` on the next `saveNotebook`. A notebook without
+`pagesSeeded` gets its missing pages backfilled once on startup, then saves
+the flag, this way the scan never runs again.
 
 A future API implementation can replace IndexedDB without changing the engine or
 the document model. The existing Go API already accepts arbitrary page `content`

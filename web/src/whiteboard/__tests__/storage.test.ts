@@ -109,7 +109,7 @@ describe("IndexedDbStorage", () => {
     await whiteboardStorage.savePage(firstPage);
     await whiteboardStorage.savePage(secondPage);
 
-    expect(await whiteboardStorage.loadNotebook()).toEqual(notebook);
+    expect(await whiteboardStorage.loadNotebook(notebook.id)).toEqual(notebook);
 
     const loadedFirst = await whiteboardStorage.loadPage(notebook.id, 1);
     const loadedSecond = await whiteboardStorage.loadPage(notebook.id, 2);
@@ -165,14 +165,16 @@ describe("IndexedDbStorage", () => {
     await whiteboardStorage.saveNotebook(renamedNotebook);
     await whiteboardStorage.savePage(renamedPage);
 
-    expect((await whiteboardStorage.loadNotebook())?.title).toBe("Second");
+    expect((await whiteboardStorage.loadNotebook(notebook.id))?.title).toBe(
+      "Second",
+    );
     const loadedPage = await whiteboardStorage.loadPage(notebook.id, 1);
     expect(loadedPage?.name).toBe("Final");
     expect(loadedPage?.elements).toHaveLength(1);
   });
 
   it("returns null when no notebook has been stored", async () => {
-    expect(await whiteboardStorage.loadNotebook()).toBeNull();
+    expect(await whiteboardStorage.loadNotebook("missing-notebook")).toBeNull();
   });
 
   it("seeds all pages when creating a notebook and tops up existing ones", async () => {
@@ -283,7 +285,7 @@ describe("IndexedDbStorage", () => {
         schema: "excalibooks.notebook",
         version: 2,
       } as unknown as NotebookMeta,
-      "notebook",
+      "bad-book",
     );
     await writeRaw(
       "pages",
@@ -294,8 +296,68 @@ describe("IndexedDbStorage", () => {
       "bad-book:1",
     );
 
-    expect(await whiteboardStorage.loadNotebook()).toBeNull();
+    expect(await whiteboardStorage.loadNotebook("bad-book")).toBeNull();
+    expect(await whiteboardStorage.listNotebooks()).toHaveLength(0);
     expect(await whiteboardStorage.loadPage("bad-book", 1)).toBeNull();
+  });
+
+  it("isolates notebook metadata by id", async () => {
+    const first = createNotebookMeta({
+      id: "meta-a",
+      title: "A",
+      pageCount: 1,
+    });
+    const second = createNotebookMeta({
+      id: "meta-b",
+      title: "B",
+      pageCount: 1,
+    });
+
+    await whiteboardStorage.saveNotebook(first);
+    await whiteboardStorage.saveNotebook(second);
+
+    expect((await whiteboardStorage.loadNotebook("meta-a"))?.title).toBe("A");
+    expect((await whiteboardStorage.loadNotebook("meta-b"))?.title).toBe("B");
+    expect(await whiteboardStorage.loadNotebook("meta-c")).toBeNull();
+  });
+
+  it("lists notebooks newest first and skips invalid records", async () => {
+    const older = createNotebookMeta({
+      id: "older",
+      pageCount: 1,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const newer = createNotebookMeta({
+      id: "newer",
+      pageCount: 1,
+      updatedAt: "2026-06-01T00:00:00.000Z",
+    });
+
+    await whiteboardStorage.saveNotebook(older);
+    await whiteboardStorage.saveNotebook(newer);
+    await writeRaw(
+      "meta",
+      { schema: "excalibooks.notebook", version: 2 },
+      "invalid",
+    );
+
+    const listed = await whiteboardStorage.listNotebooks();
+    expect(listed.map((notebook) => notebook.id)).toEqual(["newer", "older"]);
+  });
+
+  it("re-keys legacy single-notebook records on save", async () => {
+    const legacy = createNotebookMeta({ title: "Legacy", pageCount: 1 });
+    await writeRaw("meta", legacy, "notebook");
+
+    const listed = await whiteboardStorage.listNotebooks();
+    expect(listed.map((notebook) => notebook.id)).toEqual([legacy.id]);
+
+    await whiteboardStorage.saveNotebook({ ...legacy, pagesSeeded: true });
+
+    expect(await readRaw("meta", "notebook")).toBeUndefined();
+    expect((await whiteboardStorage.loadNotebook(legacy.id))?.title).toBe(
+      "Legacy",
+    );
   });
 
   it("records an asset MIME fallback when the blob has no type", async () => {

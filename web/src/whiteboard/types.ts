@@ -127,6 +127,7 @@ export interface NotebookMeta {
   pageSize: PageSize;
   spreadIndex: number;
   activePageNumber: number;
+  pagesSeeded?: true;
   createdAt: string;
   updatedAt: string;
 }
@@ -198,7 +199,8 @@ export interface AssetRecord {
 }
 
 export interface WhiteboardStorage {
-  loadNotebook: () => Promise<NotebookMeta | null>;
+  listNotebooks: () => Promise<NotebookMeta[]>;
+  loadNotebook: (notebookId: string) => Promise<NotebookMeta | null>;
   saveNotebook: (meta: NotebookMeta) => Promise<void>;
   loadPage: (notebookId: string, pageNumber: number) => Promise<PageDoc | null>;
   savePage: (page: PageDoc) => Promise<void>;

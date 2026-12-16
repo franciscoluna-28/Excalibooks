@@ -36,6 +36,7 @@ describe("whiteboard defaults and naming", () => {
     expect(meta.pageSize).toEqual(APP_DEFAULTS.page.size);
     expect(meta.spreadIndex).toBe(0);
     expect(meta.activePageNumber).toBe(1);
+    expect(meta.pagesSeeded).toBe(true);
 
     const firstPage = createPageDoc("book", 1);
     const secondPage = createPageDoc("book", 2);
