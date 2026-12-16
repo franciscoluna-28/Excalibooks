@@ -1,5 +1,5 @@
-import { ExperimentViewLoader } from "./experiment-view-loader";
+import { redirect } from "next/navigation";
 
 export default function ExperimentPage() {
-  return <ExperimentViewLoader />;
+  redirect("/");
 }

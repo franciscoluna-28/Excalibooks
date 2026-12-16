@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
+import "@fontsource/virgil/400.css";
+import "./experiment.css";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Providers } from "./providers";
@@ -18,7 +20,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Excalibooks",
-  description: "Excalidraw notebooks",
+  description: "Excalibooks whiteboard",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

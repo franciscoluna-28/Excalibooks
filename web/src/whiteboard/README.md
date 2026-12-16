@@ -82,7 +82,7 @@ Public methods:
 
 ## Experiment route
 
-`/experiment` is the harness:
+`/` (with `/experiment` redirecting to it) is the harness:
 
 - two literal pages per spread
 - editable page titles above each page; blank titles display `Page N`
