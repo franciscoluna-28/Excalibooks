@@ -14,6 +14,7 @@ import { PageSidebar } from "@/components/whiteboard/PageSidebar";
 import { PageTitle } from "@/components/whiteboard/PageTitle";
 import { Toolbar } from "@/components/whiteboard/Toolbar";
 import { spreadPageNumbers, useWhiteboard } from "@/hooks/use-whiteboard";
+import { useWhiteboardShortcuts } from "@/hooks/use-whiteboard-shortcuts";
 import { cn } from "@/lib/utils";
 import { whiteboardStorage } from "@/whiteboard/storage";
 
@@ -46,6 +47,12 @@ export function ExperimentView() {
     withEngine,
     handleImageFile,
   } = useWhiteboard(whiteboardStorage);
+
+  useWhiteboardShortcuts({
+    withEngine,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+  });
 
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_OPEN_KEY);
