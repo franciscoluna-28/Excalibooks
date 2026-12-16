@@ -180,6 +180,13 @@ export interface ElementTransferRequest {
   direction: TransferDirection;
 }
 
+export interface ContextMenuRequest {
+  screenX: number;
+  screenY: number;
+  pagePoint: Point;
+  hasElement: boolean;
+}
+
 export interface EngineCallbacks {
   onCommit: (elements: SceneElement[], reason: CommitReason) => void;
   onSelectionChange: (ids: string[]) => void;
@@ -189,6 +196,7 @@ export interface EngineCallbacks {
   onRequestActivate?: () => void;
   onTransferRequest?: (request: ElementTransferRequest) => boolean;
   onTransferHover?: (direction: TransferDirection | null) => void;
+  onContextMenuRequest?: (request: ContextMenuRequest) => void;
 }
 
 export interface AssetRecord {

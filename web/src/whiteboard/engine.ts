@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { getStroke } from "perfect-freehand";
 
+import { preparePaste } from "./clipboard";
 import { APP_DEFAULTS, createElementBase, nowIso } from "./defaults";
 import { dedupeElementsById } from "./elements";
 import {
@@ -10,6 +11,7 @@ import {
   clampPointToPage,
   degToRad,
   getElementAABB,
+  hitElement,
   radToDeg,
   rectify,
   rectsIntersect,
@@ -320,6 +322,39 @@ export class WhiteboardEngine {
     this.commit("zorder");
   }
 
+  copySelection(): SceneElement[] {
+    return cloneElements(this.selectedElements());
+  }
+
+  cutSelection(): SceneElement[] {
+    const selected = this.selectedElements();
+    if (selected.length === 0) {
+      return [];
+    }
+    const copied = cloneElements(selected);
+    this.deleteSelection();
+    return copied;
+  }
+
+  selectAll(): void {
+    this.setSelection(this.elements.map((element) => element.id));
+  }
+
+  pasteElements(elements: readonly SceneElement[], at?: Point): void {
+    const pasted = preparePaste(elements, at ?? null, this.pageSize);
+    if (pasted.length === 0) {
+      return;
+    }
+    this.elements = [...this.elements, ...pasted];
+    this.rebuildNodes();
+    this.setSelection(pasted.map((element) => element.id));
+    this.commit("create");
+  }
+
+  private selectedElements(): SceneElement[] {
+    return this.elements.filter((element) => this.selection.has(element.id));
+  }
+
   replaceElements(elements: SceneElement[], selectedIds: string[] = []): void {
     this.elements = dedupeElementsById(cloneElements(elements));
     this.rebuildNodes();
@@ -480,6 +515,10 @@ export class WhiteboardEngine {
     }
     this.destroyed = true;
     this.resizeObserver.disconnect();
+    this.stage.content.removeEventListener(
+      "contextmenu",
+      this.handleContextMenu,
+    );
     this.stage.destroy();
     this.container.style.cursor = "";
   }
@@ -497,6 +536,7 @@ export class WhiteboardEngine {
     this.stage.on("pointerup pointercancel", this.handlePointerUp);
     this.stage.on("wheel", this.handleWheel);
     this.transformer.on("transformend", this.handleTransformEnd);
+    this.stage.content.addEventListener("contextmenu", this.handleContextMenu);
 
     for (const node of this.nodes.values()) {
       this.attachNodeEvents(node);
@@ -526,6 +566,37 @@ export class WhiteboardEngine {
     this.applyCursor();
   }
 
+  private handleContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (this.editingTextId) {
+      return;
+    }
+    this.activateFromPointer();
+    const rect = this.stage.content.getBoundingClientRect();
+    const pointer = {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    };
+    const pagePoint = this.screenToPage(pointer);
+    let hit: SceneElement | null = null;
+    for (let index = this.elements.length - 1; index >= 0; index--) {
+      const element = this.elements[index];
+      if (hitElement(element, pagePoint)) {
+        hit = element;
+        break;
+      }
+    }
+    if (hit && !this.selection.has(hit.id)) {
+      this.selectOnly(hit.id);
+    }
+    this.callbacks.onContextMenuRequest?.({
+      screenX: event.clientX,
+      screenY: event.clientY,
+      pagePoint,
+      hasElement: hit !== null,
+    });
+  };
+
   private handlePointerDown = (
     event: Konva.KonvaEventObject<PointerEvent>,
   ): void => {
@@ -533,6 +604,11 @@ export class WhiteboardEngine {
       return;
     }
     if (event.evt.pointerType === "touch") {
+      return;
+    }
+    // Right-click (and other extra buttons) belong to the context menu:
+    // never draw, erase or start a marquee with them.
+    if (event.evt.button !== 0 && event.evt.button !== 1) {
       return;
     }
     this.activateFromPointer();
