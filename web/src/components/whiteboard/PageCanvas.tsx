@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+
 import { usePageEngine } from "@/hooks/use-page-engine";
 import type { WhiteboardEngine } from "@/whiteboard/engine";
 import type {
   CommitReason,
+  ContextMenuRequest,
   ElementTransferRequest,
   HandFont,
   PageDoc,
@@ -12,6 +15,7 @@ import type {
   TransferDirection,
   WhiteboardStorage,
 } from "@/whiteboard/types";
+import { PageContextMenu } from "./PageContextMenu";
 
 interface PageCanvasProps {
   storage: WhiteboardStorage;
@@ -58,6 +62,9 @@ export function PageCanvas({
   onTransferRequest,
   onTransferHover,
 }: PageCanvasProps) {
+  const [menuRequest, setMenuRequest] = useState<ContextMenuRequest | null>(
+    null,
+  );
   const {
     containerRef,
     textareaRef,
@@ -65,6 +72,7 @@ export function PageCanvas({
     setTextEdit,
     zoomPercent,
     commitTextEdit,
+    engine,
   } = usePageEngine({
     storage,
     page,
@@ -76,15 +84,18 @@ export function PageCanvas({
     onReady,
     onTransferRequest,
     onTransferHover,
+    onContextMenuRequest: (_pageNumber, request) => setMenuRequest(request),
   });
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <div
-        ref={containerRef}
-        className="experiment-page absolute inset-0"
-        style={{ touchAction: "none" }}
-      />
+      <PageContextMenu engine={engine} request={menuRequest}>
+        <div
+          ref={containerRef}
+          className="experiment-page absolute inset-0"
+          style={{ touchAction: "none" }}
+        />
+      </PageContextMenu>
       {textEdit ? (
         <textarea
           ref={textareaRef}

@@ -3,6 +3,7 @@ import { loadAssetUrl } from "@/whiteboard/assets";
 import { WhiteboardEngine } from "@/whiteboard/engine";
 import type {
   CommitReason,
+  ContextMenuRequest,
   ElementTransferRequest,
   PageDoc,
   SceneElement,
@@ -33,6 +34,10 @@ interface UsePageEngineOptions {
     pageNumber: number,
     direction: TransferDirection | null,
   ) => void;
+  onContextMenuRequest?: (
+    pageNumber: number,
+    request: ContextMenuRequest,
+  ) => void;
 }
 
 export function usePageEngine({
@@ -46,6 +51,7 @@ export function usePageEngine({
   onReady,
   onTransferRequest,
   onTransferHover,
+  onContextMenuRequest,
 }: UsePageEngineOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -56,6 +62,7 @@ export function usePageEngine({
   const onActivateRef = useRef(onActivate);
   const onTransferRequestRef = useRef(onTransferRequest);
   const onTransferHoverRef = useRef(onTransferHover);
+  const onContextMenuRequestRef = useRef(onContextMenuRequest);
   const pageRef = useRef(page);
   const initialActiveRef = useRef(active);
   const initialToolRef = useRef(tool);
@@ -70,6 +77,7 @@ export function usePageEngine({
   onActivateRef.current = onActivate;
   onTransferRequestRef.current = onTransferRequest;
   onTransferHoverRef.current = onTransferHover;
+  onContextMenuRequestRef.current = onContextMenuRequest;
   pageRef.current = page;
 
   useEffect(() => {
@@ -104,6 +112,8 @@ export function usePageEngine({
             onTransferRequestRef.current?.(pageNumber, request) ?? false,
           onTransferHover: (direction) =>
             onTransferHoverRef.current?.(pageNumber, direction),
+          onContextMenuRequest: (request) =>
+            onContextMenuRequestRef.current?.(pageNumber, request),
         },
       });
       engineRef.current = localEngine;
@@ -181,5 +191,6 @@ export function usePageEngine({
     setTextEdit,
     zoomPercent,
     commitTextEdit,
+    engine,
   };
 }
