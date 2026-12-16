@@ -5,6 +5,13 @@ export {
   putAssetUrl,
 } from "./assets";
 export {
+  clearClipboard,
+  copyElements,
+  hasClipboard,
+  preparePaste,
+  readClipboard,
+} from "./clipboard";
+export {
   APP_DEFAULTS,
   type AppDefaults,
   createElementBase,
