@@ -176,14 +176,6 @@ export function ExperimentView() {
               onUndo={handleUndo}
               onRedo={handleRedo}
               onImage={() => fileInputRef.current?.click()}
-              onSendToBack={() =>
-                withEngine((engine) => engine.sendSelectionToBack())
-              }
-              onBringToFront={() =>
-                withEngine((engine) => engine.bringSelectionToFront())
-              }
-              onZoomIn={() => withEngine((engine) => engine.zoomIn())}
-              onZoomOut={() => withEngine((engine) => engine.zoomOut())}
             />
           </div>
 

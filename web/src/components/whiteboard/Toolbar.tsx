@@ -1,17 +1,13 @@
 "use client";
 
 import {
-  BringToFront,
   Eraser,
   Hand,
   Image as ImageIcon,
   MousePointer2,
   Pencil,
   Redo2,
-  SendToBack,
   Undo2,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -37,10 +33,6 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onImage: () => void;
-  onSendToBack: () => void;
-  onBringToFront: () => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
 }
 
 export function Toolbar({
@@ -49,10 +41,6 @@ export function Toolbar({
   onUndo,
   onRedo,
   onImage,
-  onSendToBack,
-  onBringToFront,
-  onZoomIn,
-  onZoomOut,
 }: ToolbarProps) {
   return (
     <div className="flex items-center gap-0.5 rounded-2xl border bg-background p-1.5 shadow-sm">
@@ -89,27 +77,6 @@ export function Toolbar({
         type="button"
         size="icon-sm"
         variant="ghost"
-        aria-label="Send to back"
-        title="Send to back"
-        onClick={onSendToBack}
-      >
-        <SendToBack />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Bring to front"
-        title="Bring to front"
-        onClick={onBringToFront}
-      >
-        <BringToFront />
-      </Button>
-      <Separator orientation="vertical" className="mx-1 h-6" />
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
         aria-label="Undo"
         title="Undo"
         onClick={onUndo}
@@ -125,26 +92,6 @@ export function Toolbar({
         onClick={onRedo}
       >
         <Redo2 />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Zoom out"
-        title="Zoom out"
-        onClick={onZoomOut}
-      >
-        <ZoomOut />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Zoom in"
-        title="Zoom in"
-        onClick={onZoomIn}
-      >
-        <ZoomIn />
       </Button>
     </div>
   );
