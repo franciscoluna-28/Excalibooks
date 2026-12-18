@@ -523,6 +523,20 @@ export class WhiteboardEngine {
     this.container.style.cursor = "";
   }
 
+  /** Rasterize the current viewport to a small PNG data URL for thumbnails. */
+  captureThumbnail(pixelRatio = 0.25): string {
+    const transformerWasVisible = this.transformer.visible();
+    const marqueeWasVisible = this.marquee.visible();
+    this.transformer.visible(false);
+    this.marquee.visible(false);
+    try {
+      return this.stage.toDataURL({ pixelRatio });
+    } finally {
+      this.transformer.visible(transformerWasVisible);
+      this.marquee.visible(marqueeWasVisible);
+    }
+  }
+
   private finishTextEditing(): void {
     this.editingTextId = null;
     this.stage.listening(this.active);

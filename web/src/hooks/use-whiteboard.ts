@@ -19,7 +19,7 @@ import {
   SpreadHistory,
   type SpreadSnapshot,
 } from "@/whiteboard/history";
-import { renderPageToSvg } from "@/whiteboard/svg";
+import { publishSnapshot } from "@/whiteboard/snapshot-bus";
 import type {
   CommitReason,
   ElementTransferRequest,
@@ -116,6 +116,10 @@ export function useWhiteboard(storage: WhiteboardStorage) {
   const pendingSaves = useRef(new Map<number, PageDoc>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const snapshotTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastCaptureRef = useRef<{
+    pageNumber: number;
+    updatedAt: string;
+  } | null>(null);
 
   if (!historyRef.current) {
     historyRef.current = new SpreadHistory();
@@ -173,48 +177,43 @@ export function useWhiteboard(storage: WhiteboardStorage) {
     window.addEventListener("pagehide", flushPendingSaves);
 
     const captureSnapshot = async () => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
       const currentMeta = metaRef.current;
       const pageNumber = activePageNumberRef.current;
       const page = pagesRef.current[pageNumber];
       if (!currentMeta || !page) {
         return;
       }
+      const last = lastCaptureRef.current;
+      if (
+        last &&
+        last.pageNumber === pageNumber &&
+        last.updatedAt === page.updatedAt
+      ) {
+        return;
+      }
+      const engine = engines.current.get(pageNumber);
+      if (!engine) {
+        return;
+      }
       try {
-        const existing = await storage.getPageSnapshot(
-          currentMeta.id,
-          pageNumber,
-        );
-        const upToDate =
-          existing &&
-          existing.sourceUpdatedAt === page.updatedAt &&
-          existing.svg.includes('width="100%"');
-        if (upToDate) {
-          return;
-        }
-        const svg = await renderPageToSvg(page, {
-          resolveAsset: async (assetId) => {
-            const blob = await storage.getAsset(assetId);
-            if (!blob) {
-              return null;
-            }
-            return await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result));
-              reader.onerror = () =>
-                reject(reader.error ?? new Error("Failed to read asset"));
-              reader.readAsDataURL(blob);
-            });
-          },
-        });
+        const thumbnail = engine.captureThumbnail();
         await storage.savePageSnapshot({
           schema: "excalibooks.snapshot",
           version: 1,
           notebookId: currentMeta.id,
           pageNumber,
-          svg,
+          svg: thumbnail,
           sourceUpdatedAt: page.updatedAt,
           createdAt: nowIso(),
         });
+        lastCaptureRef.current = {
+          pageNumber,
+          updatedAt: page.updatedAt,
+        };
+        publishSnapshot(pageNumber, thumbnail);
       } catch {}
     };
 

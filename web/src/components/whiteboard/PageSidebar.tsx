@@ -138,11 +138,20 @@ export function PageSidebar({
                             aria-hidden
                           >
                             {svg ? (
-                              <span
-                                className="absolute inset-0 block [&>svg]:absolute [&>svg]:inset-0 [&>svg]:h-full [&>svg]:w-full"
-                                // biome-ignore lint/security/noDangerouslySetInnerHtml: derived page snapshot
-                                dangerouslySetInnerHTML={{ __html: svg }}
-                              />
+                              svg.startsWith("data:") ? (
+                                // biome-ignore lint/performance/noImgElement: local data URL thumbnail
+                                <img
+                                  src={svg}
+                                  alt=""
+                                  className="absolute inset-0 h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span
+                                  className="absolute inset-0 block [&>svg]:absolute [&>svg]:inset-0 [&>svg]:h-full [&>svg]:w-full"
+                                  // biome-ignore lint/security/noDangerouslySetInnerHtml: legacy SVG snapshot
+                                  dangerouslySetInnerHTML={{ __html: svg }}
+                                />
+                              )
                             ) : (
                               <span className="text-[10px] tabular-nums text-muted-foreground">
                                 {summary.pageNumber}

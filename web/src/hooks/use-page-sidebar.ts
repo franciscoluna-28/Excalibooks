@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getPageLabel } from "@/whiteboard/defaults";
+import { subscribeSnapshot } from "@/whiteboard/snapshot-bus";
 import type { PageSummary, WhiteboardStorage } from "@/whiteboard/types";
 
 /** Maximum number of page thumbnails fetched per notebook. */
@@ -53,20 +54,25 @@ export function usePageSummaries(
 }
 
 /**
- * Loads sidebar thumbnail SVGs for a notebook, once per notebook.
+ * Loads sidebar thumbnail SVGs for a notebook, once per notebook, then
+ * patches individual entries as new snapshots are captured.
  *
  * Reads pages `1..min(pageCount, THUMB_CACHE_LIMIT)` in parallel and replaces
  * the whole map. The effect re-runs — clearing stale thumbnails first — only
  * when `notebookId` or `pageCount` changes, so search/filter changes never
  * refetch. An in-flight load is cancelled if the notebook changes mid-read.
  *
+ * A subscription to the snapshot bus patches a single page's SVG in place
+ * (O(1)) whenever the whiteboard captures the active page, so the sidebar
+ * reflects edits without refetching.
+ *
  * @param storage - Storage implementation to read snapshots from.
  * @param notebookId - Notebook whose thumbnails to load; no fetch when empty.
  * @param pageCount - Total pages in the notebook (capped at {@link THUMB_CACHE_LIMIT}).
  * @returns Map of page number to thumbnail SVG markup.
  *
- * @todo Invalidate on `summariesVersion` and lazily load offscreen rows
- * (IntersectionObserver) only if the sidebar actually feels slow.
+ * @todo Lazily load offscreen rows (IntersectionObserver) only if the
+ * sidebar actually feels slow.
  */
 export function usePageSnapshots(
   storage: WhiteboardStorage,
@@ -74,6 +80,7 @@ export function usePageSnapshots(
   pageCount: number,
 ): Map<number, string> {
   const [svgByPage, setSvgByPage] = useState<Map<number, string>>(new Map());
+  const liveRef = useRef(new Map<number, string>());
 
   useEffect(() => {
     if (!notebookId) {
@@ -81,6 +88,7 @@ export function usePageSnapshots(
     }
     let cancelled = false;
     setSvgByPage(new Map());
+    liveRef.current = new Map();
 
     const load = async () => {
       const next = new Map<number, string>();
@@ -101,6 +109,9 @@ export function usePageSnapshots(
         ),
       );
       if (!cancelled) {
+        for (const [pageNumber, svg] of liveRef.current) {
+          next.set(pageNumber, svg);
+        }
         setSvgByPage(next);
       }
     };
@@ -110,6 +121,20 @@ export function usePageSnapshots(
       cancelled = true;
     };
   }, [storage, notebookId, pageCount]);
+
+  useEffect(() => {
+    return subscribeSnapshot((pageNumber, svg) => {
+      liveRef.current.set(pageNumber, svg);
+      setSvgByPage((prev) => {
+        if (prev.get(pageNumber) === svg) {
+          return prev;
+        }
+        const next = new Map(prev);
+        next.set(pageNumber, svg);
+        return next;
+      });
+    });
+  }, []);
 
   return svgByPage;
 }
