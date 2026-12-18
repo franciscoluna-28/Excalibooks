@@ -265,6 +265,33 @@ describe("IndexedDbStorage", () => {
     expect(updated?.svg).toContain("rect");
   });
 
+  it("round-trips a raster thumbnail data URL snapshot", async () => {
+    const notebook = createNotebookMeta({
+      id: "raster-snapshot-test",
+      pageCount: 1,
+    });
+    await whiteboardStorage.saveNotebook(notebook);
+
+    // Typical captureThumbnail output: data:image/png;base64,...
+    const png = `data:image/png;base64,${"A".repeat(4096)}=`;
+    const snapshot = {
+      schema: "excalibooks.snapshot" as const,
+      version: 1 as const,
+      notebookId: notebook.id,
+      pageNumber: 1,
+      svg: png,
+      sourceUpdatedAt: "2026-12-17T00:00:00.000Z",
+      createdAt: "2026-12-17T00:00:01.000Z",
+    };
+
+    await whiteboardStorage.savePageSnapshot(snapshot);
+    const loaded = await whiteboardStorage.getPageSnapshot(notebook.id, 1);
+
+    expect(loaded?.svg.startsWith("data:image/png;base64,")).toBe(true);
+    expect(loaded?.svg).toBe(png);
+    expect(loaded?.svg.length).toBe(png.length);
+  });
+
   it("persists assets and rejects unsupported schema versions", async () => {
     const bytes = new Uint8Array([1, 2, 3, 255]);
     await whiteboardStorage.putAsset(
