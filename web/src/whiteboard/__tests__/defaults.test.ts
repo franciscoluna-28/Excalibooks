@@ -6,9 +6,13 @@ import {
   createNotebookMeta,
   createPageDoc,
   getPageLabel,
+  isTool,
+  loadPersistedTool,
   makeId,
   normalizePageName,
   nowIso,
+  savePersistedTool,
+  TOOL_STORAGE_KEY,
   toolToElementType,
 } from "@/whiteboard/defaults";
 import type { ElementType, SceneElement, Tool } from "@/whiteboard/types";
@@ -215,5 +219,92 @@ describe("whiteboard defaults and naming", () => {
     const iso = nowIso();
 
     expect(new Date(iso).toISOString()).toBe(iso);
+  });
+});
+
+describe("persisted tool", () => {
+  function memoryStorage(
+    initial: Record<string, string> = {},
+  ): Map<string, string> {
+    return new Map(Object.entries(initial));
+  }
+
+  function asToolStorage(map: Map<string, string>) {
+    return {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+  }
+
+  it("recognizes valid tools only", () => {
+    expect(isTool("freedraw")).toBe(true);
+    expect(isTool("eraser")).toBe(true);
+    expect(isTool("select")).toBe(true);
+    expect(isTool("pencil")).toBe(false);
+    expect(isTool("")).toBe(false);
+    expect(isTool(null)).toBe(false);
+    expect(isTool(42)).toBe(false);
+  });
+
+  it("saves and loads the selected tool", () => {
+    const map = memoryStorage();
+    const storage = asToolStorage(map);
+
+    savePersistedTool(storage, "eraser");
+
+    expect(map.get(TOOL_STORAGE_KEY)).toBe("eraser");
+    expect(loadPersistedTool(storage)).toBe("eraser");
+  });
+
+  it("falls back to the default when missing or invalid", () => {
+    expect(loadPersistedTool(asToolStorage(memoryStorage()))).toBe(
+      APP_DEFAULTS.defaultTool,
+    );
+    expect(
+      loadPersistedTool(
+        asToolStorage(memoryStorage({ [TOOL_STORAGE_KEY]: "not-a-tool" })),
+      ),
+    ).toBe(APP_DEFAULTS.defaultTool);
+    expect(loadPersistedTool(null)).toBe(APP_DEFAULTS.defaultTool);
+    expect(loadPersistedTool(undefined, "hand")).toBe("hand");
+  });
+
+  it("ignores storage that throws", () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    };
+
+    expect(loadPersistedTool(throwing)).toBe(APP_DEFAULTS.defaultTool);
+    expect(() => savePersistedTool(throwing, "hand")).not.toThrow();
+  });
+
+  it("round-trips every toolbar tool", () => {
+    const tools: Tool[] = [
+      "freedraw",
+      "eraser",
+      "hand",
+      "select",
+      "rectangle",
+      "diamond",
+      "ellipse",
+      "line",
+      "arrow",
+      "text",
+      "image",
+    ];
+
+    for (const tool of tools) {
+      const map = memoryStorage();
+      const storage = asToolStorage(map);
+      savePersistedTool(storage, tool);
+      expect(loadPersistedTool(storage)).toBe(tool);
+    }
   });
 });

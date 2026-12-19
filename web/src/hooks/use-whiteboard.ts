@@ -4,9 +4,11 @@ import {
   APP_DEFAULTS,
   createNotebookMeta,
   createPageDoc,
+  loadPersistedTool,
   makeId,
   normalizePageName,
   nowIso,
+  savePersistedTool,
 } from "@/whiteboard/defaults";
 import {
   dedupeElementsById,
@@ -100,7 +102,11 @@ export function useWhiteboard(storage: WhiteboardStorage) {
   const [meta, setMeta] = useState<NotebookMeta | null>(null);
   const [pages, setPages] = useState<Record<number, PageDoc>>({});
   const [activePageNumber, setActivePageNumber] = useState(1);
-  const [tool, setTool] = useState<Tool>(APP_DEFAULTS.defaultTool);
+  const [tool, setToolState] = useState<Tool>(() =>
+    typeof window === "undefined"
+      ? APP_DEFAULTS.defaultTool
+      : loadPersistedTool(window.localStorage),
+  );
   const [status, setStatus] = useState<SaveStatus>("loading");
   const [transferTargetPage, setTransferTargetPage] = useState<number | null>(
     null,
@@ -124,6 +130,13 @@ export function useWhiteboard(storage: WhiteboardStorage) {
   if (!historyRef.current) {
     historyRef.current = new SpreadHistory();
   }
+
+  const setTool = (next: Tool) => {
+    setToolState(next);
+    if (typeof window !== "undefined") {
+      savePersistedTool(window.localStorage, next);
+    }
+  };
 
   pagesRef.current = pages;
   metaRef.current = meta;

@@ -117,6 +117,53 @@ export const APP_DEFAULTS = {
 
 export type AppDefaults = typeof APP_DEFAULTS;
 
+const TOOL_VALUES: readonly Tool[] = [
+  "select",
+  "hand",
+  "rectangle",
+  "diamond",
+  "ellipse",
+  "line",
+  "arrow",
+  "freedraw",
+  "text",
+  "image",
+  "eraser",
+];
+
+export const TOOL_STORAGE_KEY = "excalibooks.tool";
+
+export type ToolStorage = Pick<Storage, "getItem" | "setItem">;
+
+export function isTool(value: unknown): value is Tool {
+  return (
+    typeof value === "string" &&
+    (TOOL_VALUES as readonly string[]).includes(value)
+  );
+}
+
+export function loadPersistedTool(
+  storage: ToolStorage | null | undefined,
+  fallback: Tool = APP_DEFAULTS.defaultTool,
+): Tool {
+  try {
+    const raw = storage?.getItem(TOOL_STORAGE_KEY);
+    if (raw != null && isTool(raw)) {
+      return raw;
+    }
+  } catch {}
+  return fallback;
+}
+
+export function savePersistedTool(
+  storage: ToolStorage | null | undefined,
+  tool: Tool,
+): void {
+  try {
+    storage?.setItem(TOOL_STORAGE_KEY, tool);
+  } catch {}
+}
+
 export function makeId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();

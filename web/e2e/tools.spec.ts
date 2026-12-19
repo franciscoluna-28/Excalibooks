@@ -28,3 +28,52 @@ test("toolbar switches tools and exposes aria-pressed state", async ({
     }
   }
 });
+
+test("selected tool persists across reload", async ({ page }) => {
+  await page.goto("/");
+  await waitForReady(page);
+
+  await page.getByRole("button", { name: "Eraser" }).click();
+  await expect(page.getByRole("button", { name: "Eraser" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await page.reload();
+  await waitForReady(page);
+
+  await expect(page.getByRole("button", { name: "Eraser" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Pencil" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+test("falls back to Pencil when no tool is stored", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.removeItem("excalibooks.tool");
+  });
+  await page.goto("/");
+  await waitForReady(page);
+
+  await expect(page.getByRole("button", { name: "Pencil" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("ignores an invalid stored tool value", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("excalibooks.tool", "not-a-real-tool");
+  });
+  await page.goto("/");
+  await waitForReady(page);
+
+  await expect(page.getByRole("button", { name: "Pencil" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

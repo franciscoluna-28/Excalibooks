@@ -18,9 +18,13 @@ export {
   createNotebookMeta,
   createPageDoc,
   getPageLabel,
+  isTool,
+  loadPersistedTool,
   makeId,
   normalizePageName,
   nowIso,
+  savePersistedTool,
+  TOOL_STORAGE_KEY,
 } from "./defaults";
 export {
   dedupeElementsById,
