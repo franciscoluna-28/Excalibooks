@@ -48,6 +48,33 @@ const {
   defaultTool,
 } = APP_DEFAULTS;
 
+const MIN_FIT_SCALE = 0.02;
+const ZOOM_STEP = 1.2;
+const WHEEL_ZOOM_SENSITIVITY = 0.0015;
+const WHEEL_ZOOM_MIN_FACTOR = 0.5;
+const WHEEL_ZOOM_MAX_FACTOR = 2;
+const IMAGE_MAX_PAGE_FRACTION = 0.6;
+const FREEDRAW_STROKE_WIDTH = 2.4;
+const TEXT_STROKE_WIDTH = 0.5;
+const DEFAULT_RECT_RADIUS = 12;
+const MARQUEE_DASH = [4, 4];
+const MARQUEE_FILL = "rgba(105, 101, 219, 0.08)";
+const MARQUEE_DEAD_ZONE = 2;
+const MIN_HIT_STROKE_WIDTH = 14;
+const FREEDRAW_HIT_STROKE_WIDTH = 24;
+const STROKE_SIZE_FACTOR = 4.25;
+const FREEHAND_THINNING = 0.6;
+const FREEHAND_SMOOTHING = 0.5;
+const FREEHAND_STREAMLINE = 0.5;
+const MIN_TRANSFORM_BOX_SIZE = 4;
+const MIN_TEXT_SCALE = 0.01;
+const MIN_FONT_SIZE = 6;
+const MIN_TEXT_EDIT_WIDTH = 24;
+const DEFAULT_PRESSURE = 0.5;
+const THUMBNAIL_PIXEL_RATIO = 0.25;
+const ROTATION_EPSILON = 1e-4;
+const SCALE_SNAP_EPSILON = 1e-3;
+
 type DrawKind = "shape" | "linear" | "free";
 
 type DrawState = {
@@ -91,16 +118,16 @@ function fontFamily(font: HandFont): string {
   return elementDefaults.font.family;
 }
 
-function pointerPressure(event: Konva.KonvaEventObject<PointerEvent>): {
+export function pointerPressure(event: PointerEvent): {
   pressure: number;
   simulate: boolean;
 } {
-  const pointerType = event.evt.pointerType;
-  const pressure = event.evt.pressure;
+  const pointerType = event.pointerType;
+  const pressure = event.pressure;
   if (pointerType === "pen" && pressure > 0) {
     return { pressure, simulate: false };
   }
-  return { pressure: 0.5, simulate: true };
+  return { pressure: DEFAULT_PRESSURE, simulate: true };
 }
 
 function flatten(points: readonly Point[]): number[] {
@@ -112,7 +139,7 @@ function distance(start: Point, end: Point): number {
 }
 
 function snapScale(scale: number): number {
-  return Math.abs(scale - 1) < 1e-3 ? 1 : scale;
+  return Math.abs(scale - 1) < SCALE_SNAP_EPSILON ? 1 : scale;
 }
 
 export class WhiteboardEngine {
@@ -207,8 +234,8 @@ export class WhiteboardEngine {
     this.marquee = new Konva.Rect({
       stroke: transformerDefaults.accentColor,
       strokeWidth: 1,
-      dash: [4, 4],
-      fill: "rgba(105, 101, 219, 0.08)",
+      dash: MARQUEE_DASH,
+      fill: MARQUEE_FILL,
       visible: false,
       listening: false,
     });
@@ -249,7 +276,7 @@ export class WhiteboardEngine {
     const width = this.stage.width();
     const height = this.stage.height();
     const scale = Math.max(
-      0.02,
+      MIN_FIT_SCALE,
       Math.min(
         (width - canvasDefaults.fitPadding * 2) / this.pageSize.width,
         (height - canvasDefaults.fitPadding * 2) / this.pageSize.height,
@@ -260,16 +287,16 @@ export class WhiteboardEngine {
     this.cameraX = (width - this.pageSize.width * scale) / 2;
     this.cameraY = (height - this.pageSize.height * scale) / 2;
     this.applyCamera();
-    this.updateTransformerScale();
+    this.syncTransformerStyle();
     this.notifyZoom();
   }
 
   zoomIn(): void {
-    this.zoomAtCenter(1.2);
+    this.zoomAtCenter(ZOOM_STEP);
   }
 
   zoomOut(): void {
-    this.zoomAtCenter(1 / 1.2);
+    this.zoomAtCenter(1 / ZOOM_STEP);
   }
 
   getZoomPercent(): number {
@@ -371,8 +398,8 @@ export class WhiteboardEngine {
     const image = await this.loadImage(input.url);
     this.imageCache.set(input.assetId, image);
 
-    const maxWidth = this.pageSize.width * 0.6;
-    const maxHeight = this.pageSize.height * 0.6;
+    const maxWidth = this.pageSize.width * IMAGE_MAX_PAGE_FRACTION;
+    const maxHeight = this.pageSize.height * IMAGE_MAX_PAGE_FRACTION;
     const scale = Math.min(
       1,
       maxWidth / Math.max(1, input.width),
@@ -443,7 +470,7 @@ export class WhiteboardEngine {
       rect: {
         x: rect.x,
         y: rect.y,
-        width: Math.max(rect.width, 24),
+        width: Math.max(rect.width, MIN_TEXT_EDIT_WIDTH),
         height: Math.max(rect.height, element.fontSize * this.cameraScale),
       },
       fontSize: element.fontSize * this.cameraScale,
@@ -524,7 +551,7 @@ export class WhiteboardEngine {
   }
 
   /** Rasterize the current viewport to a small PNG data URL for thumbnails. */
-  captureThumbnail(pixelRatio = 0.25): string {
+  captureThumbnail(pixelRatio = THUMBNAIL_PIXEL_RATIO): string {
     const transformerWasVisible = this.transformer.visible();
     const marqueeWasVisible = this.marquee.visible();
     this.transformer.visible(false);
@@ -540,7 +567,7 @@ export class WhiteboardEngine {
   private finishTextEditing(): void {
     this.editingTextId = null;
     this.stage.listening(this.active);
-    this.transformer.visible(this.active && this.tool === "select");
+    this.transformer.visible(this.selectModeActive && this.selection.size > 0);
     this.callbacks.onTextEditRequest(null);
   }
 
@@ -775,8 +802,11 @@ export class WhiteboardEngine {
     if (!pointer) {
       return;
     }
-    const factor = Math.exp(-event.evt.deltaY * 0.0015);
-    this.zoomAt(pointer, clamp(factor, 0.5, 2));
+    const factor = Math.exp(-event.evt.deltaY * WHEEL_ZOOM_SENSITIVITY);
+    this.zoomAt(
+      pointer,
+      clamp(factor, WHEEL_ZOOM_MIN_FACTOR, WHEEL_ZOOM_MAX_FACTOR),
+    );
   };
 
   private handleResize(): void {
@@ -952,14 +982,14 @@ export class WhiteboardEngine {
     this.updateTransformer();
 
     if (this.tool === "freedraw") {
-      const pressure = pointerPressure(event);
+      const pressure = pointerPressure(event.evt);
       const element: FreedrawElement = {
         ...createElementBase("freedraw", {
           x: start.x,
           y: start.y,
           width: 1,
           height: 1,
-          strokeWidth: 2.4,
+          strokeWidth: FREEDRAW_STROKE_WIDTH,
         }),
         type: "freedraw",
         points: [{ x: 0, y: 0, pressure: pressure.pressure }],
@@ -984,7 +1014,7 @@ export class WhiteboardEngine {
           y: start.y,
           width: 1,
           height: 1,
-          strokeWidth: 1.5,
+          strokeWidth: elementDefaults.strokeWidth,
         }),
         type: this.tool,
         points: [
@@ -1017,10 +1047,10 @@ export class WhiteboardEngine {
         y: start.y,
         width: 1,
         height: 1,
-        strokeWidth: 1.5,
+        strokeWidth: elementDefaults.strokeWidth,
       }),
       type: shapeType,
-      radius: 12,
+      radius: DEFAULT_RECT_RADIUS,
     };
     this.elements.push(element);
     this.createNode(element);
@@ -1036,25 +1066,33 @@ export class WhiteboardEngine {
     if (!this.drawState) {
       return;
     }
-    const pagePoint = this.pagePoint();
-    if (!pagePoint) {
-      return;
-    }
-    const end = clampPointToPage(pagePoint, this.pageSize);
-    this.drawState.last = end;
-    const element = this.findElement(this.drawState.elementId);
+    const state = this.drawState;
+    const element = this.findElement(state.elementId);
     if (!element) {
       return;
     }
 
-    if (this.drawState.kind === "free" && element.type === "freedraw") {
-      const pressure = pointerPressure(event);
-      this.drawState.raw?.push({
-        x: end.x,
-        y: end.y,
-        pressure: pressure.pressure,
-      });
-      const raw = this.drawState.raw ?? [];
+    if (state.kind === "free" && element.type === "freedraw") {
+      const samples = this.freedrawSamples(event);
+      if (samples.length === 0) {
+        return;
+      }
+      if (!state.raw) {
+        state.raw = [];
+      }
+      const raw = state.raw;
+      let previous =
+        raw.length > 0 ? raw[raw.length - 1].pressure : DEFAULT_PRESSURE;
+      for (const sample of samples) {
+        const pressure = element.simulatePressure
+          ? DEFAULT_PRESSURE
+          : sample.pressure > 0
+            ? sample.pressure
+            : previous;
+        raw.push({ x: sample.point.x, y: sample.point.y, pressure });
+        previous = pressure;
+      }
+      state.last = samples[samples.length - 1].point;
       const bounds = boundsFromPoints(raw, 1);
       element.x = bounds.x;
       element.y = bounds.y;
@@ -1062,32 +1100,26 @@ export class WhiteboardEngine {
       element.height = bounds.height;
       element.points = bounds.points.map((point, index) => ({
         ...point,
-        pressure: raw[index]?.pressure ?? 0.5,
+        pressure: raw[index]?.pressure ?? DEFAULT_PRESSURE,
       }));
       this.renderFreedrawNode(element);
       this.layer.batchDraw();
       return;
     }
 
-    if (this.drawState.kind === "linear" && element.type === "line") {
-      const points = [
-        { x: this.drawState.start.x, y: this.drawState.start.y },
-        { x: end.x, y: end.y },
-      ];
-      const bounds = boundsFromPoints(points, 1);
-      element.x = bounds.x;
-      element.y = bounds.y;
-      element.width = bounds.width;
-      element.height = bounds.height;
-      element.points = bounds.points;
-      this.updateNode(element);
-      this.layer.batchDraw();
+    const pagePoint = this.pagePoint();
+    if (!pagePoint) {
       return;
     }
+    const end = clampPointToPage(pagePoint, this.pageSize);
+    state.last = end;
 
-    if (this.drawState.kind === "linear" && element.type === "arrow") {
+    if (
+      state.kind === "linear" &&
+      (element.type === "line" || element.type === "arrow")
+    ) {
       const points = [
-        { x: this.drawState.start.x, y: this.drawState.start.y },
+        { x: state.start.x, y: state.start.y },
         { x: end.x, y: end.y },
       ];
       const bounds = boundsFromPoints(points, 1);
@@ -1106,12 +1138,7 @@ export class WhiteboardEngine {
       element.type === "diamond" ||
       element.type === "ellipse"
     ) {
-      const rect = rectify(
-        this.drawState.start.x,
-        this.drawState.start.y,
-        end.x,
-        end.y,
-      );
+      const rect = rectify(state.start.x, state.start.y, end.x, end.y);
       element.x = rect.x;
       element.y = rect.y;
       element.width = Math.max(1, rect.width);
@@ -1119,6 +1146,41 @@ export class WhiteboardEngine {
       this.updateNode(element);
       this.layer.batchDraw();
     }
+  }
+
+  private freedrawSamples(
+    event: Konva.KonvaEventObject<PointerEvent>,
+  ): { point: Point; pressure: number }[] {
+    const primary = this.pagePoint();
+    if (!primary) {
+      return [];
+    }
+    const rect = this.stage.content.getBoundingClientRect();
+    const coalesced =
+      typeof event.evt.getCoalescedEvents === "function"
+        ? event.evt.getCoalescedEvents()
+        : [];
+    const samples = coalesced
+      .filter(
+        (sample) =>
+          sample.clientX !== event.evt.clientX ||
+          sample.clientY !== event.evt.clientY,
+      )
+      .map((sample) => ({
+        point: clampPointToPage(
+          this.screenToPage({
+            x: sample.clientX - rect.left,
+            y: sample.clientY - rect.top,
+          }),
+          this.pageSize,
+        ),
+        pressure: sample.pressure,
+      }));
+    samples.push({
+      point: clampPointToPage(primary, this.pageSize),
+      pressure: event.evt.pressure,
+    });
+    return samples;
   }
 
   private finishDraw(): void {
@@ -1138,7 +1200,8 @@ export class WhiteboardEngine {
         this.layer.batchDraw();
         return;
       }
-      this.finalizeFreedraw(element);
+      this.renderFreedrawNode(element);
+      this.updateNode(element);
       this.selectOnly(element.id);
       this.commit("create");
       return;
@@ -1187,7 +1250,7 @@ export class WhiteboardEngine {
         y: point.y,
         width: 1,
         height: elementDefaults.font.size * elementDefaults.font.lineHeight,
-        strokeWidth: 0.5,
+        strokeWidth: TEXT_STROKE_WIDTH,
       }),
       type: "text",
       text: "",
@@ -1213,7 +1276,7 @@ export class WhiteboardEngine {
       return;
     }
     const rect = rectify(start.x, start.y, pagePoint.x, pagePoint.y);
-    if (rect.width < 2 && rect.height < 2) {
+    if (rect.width < MARQUEE_DEAD_ZONE && rect.height < MARQUEE_DEAD_ZONE) {
       this.clearSelection();
       return;
     }
@@ -1265,7 +1328,7 @@ export class WhiteboardEngine {
     this.cameraY = pointer.y - pagePoint.y * nextScale;
     this.clampCamera();
     this.applyCamera();
-    this.updateTransformerScale();
+    this.syncTransformerStyle();
     this.notifyZoom();
   }
 
@@ -1292,10 +1355,6 @@ export class WhiteboardEngine {
     this.stage.scale({ x: this.cameraScale, y: this.cameraScale });
     this.stage.position({ x: this.cameraX, y: this.cameraY });
     this.stage.batchDraw();
-  }
-
-  private updateTransformerScale(): void {
-    this.syncTransformerStyle();
   }
 
   private syncTransformerStyle(): void {
@@ -1338,16 +1397,19 @@ export class WhiteboardEngine {
     const maxX = Math.max(topLeft.x, bottomRight.x);
     const maxY = Math.max(topLeft.y, bottomRight.y);
 
-    if (newBox.width < 4 || newBox.height < 4) {
+    if (
+      newBox.width < MIN_TRANSFORM_BOX_SIZE ||
+      newBox.height < MIN_TRANSFORM_BOX_SIZE
+    ) {
       return oldBox;
     }
 
-    if (Math.abs(newBox.rotation - oldBox.rotation) > 1e-4) {
+    if (Math.abs(newBox.rotation - oldBox.rotation) > ROTATION_EPSILON) {
       return newBox;
     }
 
-    const x = clamp(newBox.x, minX, maxX - 4);
-    const y = clamp(newBox.y, minY, maxY - 4);
+    const x = clamp(newBox.x, minX, maxX - MIN_TRANSFORM_BOX_SIZE);
+    const y = clamp(newBox.y, minY, maxY - MIN_TRANSFORM_BOX_SIZE);
     const width = Math.min(newBox.width, maxX - x);
     const height = Math.min(newBox.height, maxY - y);
     return { ...newBox, x, y, width, height };
@@ -1415,16 +1477,18 @@ export class WhiteboardEngine {
     this.container.style.cursor = "default";
   }
 
+  private get selectModeActive(): boolean {
+    return this.active && this.tool === "select";
+  }
+
   private updateInteractivity(): void {
     const listening = this.tool === "select" || this.tool === "eraser";
     for (const node of this.nodes.values()) {
       node.listening(listening);
       node.draggable(this.tool === "select");
     }
-    this.transformer.visible(
-      this.active && this.tool === "select" && this.selection.size > 0,
-    );
-    this.transformer.listening(this.active && this.tool === "select");
+    this.transformer.visible(this.selectModeActive && this.selection.size > 0);
+    this.transformer.listening(this.selectModeActive);
     this.layer.batchDraw();
   }
 
@@ -1463,9 +1527,7 @@ export class WhiteboardEngine {
       .filter((node): node is Konva.Node => Boolean(node));
     this.transformer.nodes(selected);
     this.syncTransformerStyle();
-    this.transformer.visible(
-      this.active && this.tool === "select" && selected.length > 0,
-    );
+    this.transformer.visible(this.selectModeActive && selected.length > 0);
     this.layer.batchDraw();
   }
 
@@ -1508,7 +1570,7 @@ export class WhiteboardEngine {
         fill: "#000000",
         stroke: "#000000",
         strokeWidth: 1,
-        hitStrokeWidth: Math.max(14, element.strokeWidth * 4),
+        hitStrokeWidth: Math.max(MIN_HIT_STROKE_WIDTH, element.strokeWidth * 4),
         sceneFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as ShapeElement;
           drawRoughDrawable(
@@ -1571,8 +1633,8 @@ export class WhiteboardEngine {
         height: element.height,
         fill: "#000000",
         stroke: "#000000",
-        strokeWidth: 14,
-        hitStrokeWidth: Math.max(14, element.strokeWidth * 4),
+        strokeWidth: MIN_HIT_STROKE_WIDTH,
+        hitStrokeWidth: Math.max(MIN_HIT_STROKE_WIDTH, element.strokeWidth * 4),
         sceneFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as LinearElement;
           for (const drawable of getLinearDrawables(current)) {
@@ -1605,7 +1667,10 @@ export class WhiteboardEngine {
         lineJoin: "round",
         lineCap: "round",
         tension: 0,
-        hitStrokeWidth: Math.max(24, element.strokeWidth * 4),
+        hitStrokeWidth: Math.max(
+          FREEDRAW_HIT_STROKE_WIDTH,
+          element.strokeWidth * 4,
+        ),
         hitFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as FreedrawElement;
           if (current.points.length < 2) {
@@ -1675,16 +1740,15 @@ export class WhiteboardEngine {
     if (
       element.type === "rectangle" ||
       element.type === "diamond" ||
-      element.type === "ellipse"
+      element.type === "ellipse" ||
+      element.type === "line" ||
+      element.type === "arrow" ||
+      element.type === "image"
     ) {
       node.width(element.width);
       node.height(element.height);
-    } else if (element.type === "line" || element.type === "arrow") {
-      node.width(element.width);
-      node.height(element.height);
-    } else if (element.type === "image") {
-      node.width(element.width);
-      node.height(element.height);
+    }
+    if (element.type === "image") {
       const imageNode = node as Konva.Image;
       const image = this.imageCache.get(element.assetId);
       if (image) {
@@ -1707,10 +1771,10 @@ export class WhiteboardEngine {
     const angle = degToRad(node.rotation());
 
     if (element.type === "text") {
-      const scale = Math.max(scaleX, scaleY, 0.01);
+      const scale = Math.max(scaleX, scaleY, MIN_TEXT_SCALE);
       node.scale({ x: 1, y: 1 });
       const textNode = node as Konva.Text;
-      element.fontSize = Math.max(6, element.fontSize * scale);
+      element.fontSize = Math.max(MIN_FONT_SIZE, element.fontSize * scale);
       textNode.fontSize(element.fontSize);
       const width = Math.max(1, textNode.width());
       const height = Math.max(1, textNode.height());
@@ -1789,11 +1853,6 @@ export class WhiteboardEngine {
     });
   }
 
-  private finalizeFreedraw(element: FreedrawElement): void {
-    this.renderFreedrawNode(element);
-    this.updateNode(element);
-  }
-
   private freedrawOutline(element: FreedrawElement): number[] {
     if (element.points.length < 2) {
       return flatten(element.points);
@@ -1801,10 +1860,10 @@ export class WhiteboardEngine {
     const outline = getStroke(
       element.points.map((point) => [point.x, point.y, point.pressure]),
       {
-        size: Math.max(2, element.strokeWidth * 4.25),
-        thinning: 0.6,
-        smoothing: 0.5,
-        streamline: 0.5,
+        size: Math.max(2, element.strokeWidth * STROKE_SIZE_FACTOR),
+        thinning: FREEHAND_THINNING,
+        smoothing: FREEHAND_SMOOTHING,
+        streamline: FREEHAND_STREAMLINE,
         simulatePressure: element.simulatePressure,
         last: true,
       },
