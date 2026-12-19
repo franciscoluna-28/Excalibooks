@@ -9,6 +9,8 @@
     "lint": "biome check",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "format": "biome format --write",
     "api:generate": "openapi-typescript ../api/openapi/openapi.yaml -o src/lib/api/schema.d.ts"
   },
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.2",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
