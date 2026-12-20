@@ -16,5 +16,5 @@ The whiteboard is great for planning, but the knowledge persists on the notebook
 
 ### Tech Stack
 
-- Frontend: Next.js
-- Backend: Golang, Postgres, Minio for media
+- Frontend: Next.js, local-first persistence in IndexedDB
+- Sync backend (planned): Golang, Postgres, Minio for media — see [docs/sync-notes.md](docs/sync-notes.md)

@@ -160,9 +160,10 @@ re-keyed to `notebookId` on the next `saveNotebook`. A notebook without
 `pagesSeeded` gets its missing pages backfilled once on startup, then saves
 the flag, this way the scan never runs again.
 
-A future API implementation can replace IndexedDB without changing the engine or
-the document model. The existing Go API already accepts arbitrary page `content`
-JSON; mapping `PageDoc` to it does not require a schema redesign.
+A future sync API can replace IndexedDB without changing the engine or
+the document model: the archived API design accepted arbitrary page `content`
+JSON (see `docs/sync-notes.md`), so mapping `PageDoc` to it does not require a
+schema redesign.
 
 ## Commit flow
 
