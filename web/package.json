@@ -11,20 +11,17 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "format": "biome format --write",
-    "api:generate": "openapi-typescript ../api/openapi/openapi.yaml -o src/lib/api/schema.d.ts"
+    "format": "biome format --write"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource/virgil": "^5.2.2",
-    "@tanstack/react-query": "^5.108.7",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "idb": "^8.0.4",
     "konva": "^10.14.0",
     "lucide-react": "^1.90.0",
     "next": "16.5.1",
-    "openapi-fetch": "^0.17.0",
     "perfect-freehand": "^1.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -41,7 +38,6 @@
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
     "fake-indexeddb": "^6.2.9",
-    "openapi-typescript": "^7.13.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^3.2.4"

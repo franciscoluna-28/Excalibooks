@@ -4,7 +4,6 @@ import "@fontsource/virgil/400.css";
 import "./experiment.css";
 import "./globals.css";
 import { cn } from "@/lib/utils";
-import { Providers } from "./providers";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -36,9 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         inter.variable,
       )}
     >
-      <body className="flex min-h-full flex-col">
-        <Providers>{children}</Providers>
-      </body>
+      <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );
 }
