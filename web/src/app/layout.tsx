@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "@fontsource/virgil/400.css";
-import "./experiment.css";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 

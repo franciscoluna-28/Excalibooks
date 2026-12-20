@@ -169,7 +169,7 @@ JSON; mapping `PageDoc` to it does not require a schema redesign.
 1. The engine mutates its local scene while the pointer is down.
 2. On drag end, transform end, create, delete, text commit, image insert, or
    eraser end, it calls `onCommit(elements, reason)`.
-3. `ExperimentView` records a spread snapshot, replaces the page doc's
+3. `WhiteboardView` records a spread snapshot, replaces the page doc's
    `elements`, and schedules a debounced `savePage`.
 4. A cross-page transfer updates both page docs under one snapshot and moves the
    selected elements to the adjacent engine.

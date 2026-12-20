@@ -92,7 +92,7 @@ export function PageCanvas({
       <PageContextMenu engine={engine} request={menuRequest}>
         <div
           ref={containerRef}
-          className="experiment-page absolute inset-0"
+          className="whiteboard-page absolute inset-0"
           style={{ touchAction: "none" }}
         />
       </PageContextMenu>

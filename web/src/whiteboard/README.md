@@ -125,9 +125,9 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   drop when the selection center crosses. The target page is highlighted.
 - Page commits are debounced by the UI layer before writing to storage.
 
-## Experiment route
+## App route
 
-`/` (with `/experiment` redirecting to it) is the harness:
+`/` is the harness:
 
 - two literal pages per spread
 - editable page titles above each page; blank titles display `Page N`

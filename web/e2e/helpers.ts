@@ -35,7 +35,7 @@ export function pageCanvas(page: Page, pageNumber: number): Locator {
   return page
     .getByLabel(`Name for page ${pageNumber}`)
     .locator("..")
-    .locator(".experiment-page");
+    .locator(".whiteboard-page");
 }
 
 export async function drawStroke(page: Page, pageNumber = 1) {

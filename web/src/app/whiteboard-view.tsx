@@ -20,7 +20,7 @@ import { whiteboardStorage } from "@/whiteboard/storage";
 
 const SIDEBAR_OPEN_KEY = "excalibooks.sidebarOpen";
 
-export function ExperimentView() {
+export function WhiteboardView() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const {
