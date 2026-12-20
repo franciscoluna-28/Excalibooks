@@ -88,6 +88,18 @@ export class IndexedDbStorage implements WhiteboardStorage {
     return isNotebook(value) ? value : null;
   }
 
+  async createNotebook(meta: NotebookMeta): Promise<void> {
+    const db = await openDatabase();
+    const tx = db.transaction(META_STORE, "readwrite");
+    await tx.store.put(meta, meta.id);
+    if (meta.id !== LEGACY_NOTEBOOK_KEY) {
+      await tx.store.delete(LEGACY_NOTEBOOK_KEY);
+    }
+    await tx.done;
+
+    await this.seedMissingPages(meta.id, meta.pageCount);
+  }
+
   async saveNotebook(meta: NotebookMeta): Promise<void> {
     const db = await openDatabase();
     const existing = await db.get(META_STORE, meta.id);

@@ -208,6 +208,7 @@ export interface AssetRecord {
 
 export interface WhiteboardStorage {
   listNotebooks: () => Promise<NotebookMeta[]>;
+  createNotebook: (meta: NotebookMeta) => Promise<void>;
   loadNotebook: (notebookId: string) => Promise<NotebookMeta | null>;
   saveNotebook: (meta: NotebookMeta) => Promise<void>;
   loadPage: (notebookId: string, pageNumber: number) => Promise<PageDoc | null>;
