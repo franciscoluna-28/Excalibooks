@@ -21,9 +21,11 @@ export {
   isTool,
   loadPersistedTool,
   makeId,
+  normalizeNotebookTitle,
   normalizePageName,
   nowIso,
   savePersistedTool,
+  spreadPageNumbers,
   TOOL_STORAGE_KEY,
 } from "./defaults";
 export {

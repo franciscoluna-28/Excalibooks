@@ -220,6 +220,15 @@ export function normalizePageName(
   return trimmed ? trimmed : undefined;
 }
 
+export function normalizeNotebookTitle(title: string): string {
+  return title.trim() || "Untitled notebook";
+}
+
+/** The 1-based `[left, right]` page numbers of a notebook's current spread. */
+export function spreadPageNumbers(meta: NotebookMeta): [number, number] {
+  return [meta.spreadIndex * 2 + 1, meta.spreadIndex * 2 + 2];
+}
+
 export function getPageLabel(
   page: Pick<PageDoc, "pageNumber" | "name">,
 ): string {

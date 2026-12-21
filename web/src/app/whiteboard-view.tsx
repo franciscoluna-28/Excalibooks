@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   SidebarInset,
@@ -13,46 +13,41 @@ import { PageNav } from "@/components/whiteboard/PageNav";
 import { PageSidebar } from "@/components/whiteboard/PageSidebar";
 import { PageTitle } from "@/components/whiteboard/PageTitle";
 import { Toolbar } from "@/components/whiteboard/Toolbar";
-import { spreadPageNumbers, useWhiteboard } from "@/hooks/use-whiteboard";
+import { useWhiteboard, useWhiteboardStore } from "@/hooks/use-whiteboard";
 import { useWhiteboardShortcuts } from "@/hooks/use-whiteboard-shortcuts";
 import { cn } from "@/lib/utils";
+import { spreadPageNumbers } from "@/whiteboard/defaults";
 import { whiteboardStorage } from "@/whiteboard/storage";
 
 const SIDEBAR_OPEN_KEY = "excalibooks.sidebarOpen";
 
 export function WhiteboardView() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const {
-    meta,
-    pages,
-    activePageNumber,
-    tool,
-    setTool,
-    status,
-    transferTargetPage,
-    summariesVersion,
-    fileInputRef,
-    handleCommit,
-    handleRenamePage,
-    handleReady,
-    handleActivate,
-    goToPage,
-    handleToggleFavorite,
-    handleUndo,
-    handleRedo,
-    handleTransferHover,
-    handleTransferRequest,
-    moveSpread,
-    withEngine,
-    handleImageFile,
-  } = useWhiteboard(whiteboardStorage);
+  const commander = useWhiteboard();
+  const meta = useWhiteboardStore((state) => state.meta);
+  const pages = useWhiteboardStore((state) => state.pages);
+  const activePageNumber = useWhiteboardStore(
+    (state) => state.activePageNumber,
+  );
+  const tool = useWhiteboardStore((state) => state.tool);
+  const status = useWhiteboardStore((state) => state.status);
+  const transferTargetPage = useWhiteboardStore(
+    (state) => state.transferTargetPage,
+  );
+  const summariesVersion = useWhiteboardStore(
+    (state) => state.summariesVersion,
+  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useWhiteboardShortcuts({
-    withEngine,
-    onUndo: handleUndo,
-    onRedo: handleRedo,
+    withEngine: commander.withEngine,
+    onUndo: commander.undo,
+    onRedo: commander.redo,
   });
+
+  useEffect(() => {
+    void commander.init();
+  }, [commander]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_OPEN_KEY);
@@ -96,8 +91,8 @@ export function WhiteboardView() {
           notebookId={meta.id}
           pageCount={meta.pageCount}
           activePageNumber={activePageNumber}
-          onNavigate={(pageNumber) => void goToPage(pageNumber)}
-          onToggleFavorite={handleToggleFavorite}
+          onNavigate={(pageNumber) => void commander.goToPage(pageNumber)}
+          onToggleFavorite={commander.toggleFavorite}
           summariesVersion={summariesVersion}
         />
 
@@ -117,7 +112,7 @@ export function WhiteboardView() {
               <PageNav
                 direction="previous"
                 disabled={meta.spreadIndex <= 0}
-                onClick={() => void moveSpread(-1)}
+                onClick={() => void commander.moveSpread(-1)}
               />
             </div>
             <div className="flex h-full min-h-0 items-center justify-center gap-8 py-12">
@@ -134,7 +129,7 @@ export function WhiteboardView() {
                       pageNumber={pageNumber}
                       name={page.name}
                       active={active}
-                      onRename={handleRenamePage}
+                      onRename={commander.renamePage}
                     />
                     <div
                       className={cn(
@@ -148,12 +143,12 @@ export function WhiteboardView() {
                         page={page}
                         active={active}
                         tool={tool}
-                        onActivate={handleActivate}
-                        onCommit={handleCommit}
-                        onToolChange={setTool}
-                        onReady={handleReady}
-                        onTransferRequest={handleTransferRequest}
-                        onTransferHover={handleTransferHover}
+                        onActivate={commander.activatePage}
+                        onCommit={commander.commitPage}
+                        onToolChange={commander.setTool}
+                        onReady={commander.setEngine}
+                        onTransferRequest={commander.requestTransfer}
+                        onTransferHover={commander.setTransferHover}
                       />
                     </div>
                   </div>
@@ -164,7 +159,7 @@ export function WhiteboardView() {
               <PageNav
                 direction="next"
                 disabled={meta.spreadIndex >= lastSpread}
-                onClick={() => void moveSpread(1)}
+                onClick={() => void commander.moveSpread(1)}
               />
             </div>
           </div>
@@ -172,9 +167,9 @@ export function WhiteboardView() {
           <div className="flex justify-center pb-5">
             <Toolbar
               tool={tool}
-              onToolChange={setTool}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
+              onToolChange={commander.setTool}
+              onUndo={commander.undo}
+              onRedo={commander.redo}
               onImage={() => fileInputRef.current?.click()}
             />
           </div>
@@ -184,7 +179,13 @@ export function WhiteboardView() {
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={(event) => void handleImageFile(event)}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) {
+                void commander.insertImage(file);
+              }
+            }}
           />
         </SidebarInset>
       </SidebarProvider>

@@ -122,9 +122,9 @@ describe("IndexedDbStorage", () => {
     expect(
       (await whiteboardStorage.loadPage(notebook.id, 3))?.elements,
     ).toHaveLength(0);
-    expect(
-      await whiteboardStorage.getAllPagesPreview(notebook.id),
-    ).toHaveLength(200);
+    expect(await whiteboardStorage.getPageSummaries(notebook.id)).toHaveLength(
+      200,
+    );
   });
 
   it("isolates pages from different notebooks at the same page number", async () => {
@@ -181,9 +181,9 @@ describe("IndexedDbStorage", () => {
     const notebook = createNotebookMeta({ id: "seed-test", pageCount: 5 });
 
     await whiteboardStorage.saveNotebook(notebook);
-    expect(
-      await whiteboardStorage.getAllPagesPreview(notebook.id),
-    ).toHaveLength(5);
+    expect(await whiteboardStorage.getPageSummaries(notebook.id)).toHaveLength(
+      5,
+    );
 
     const partial = createPageDoc(notebook.id, 2, { name: "Kept" });
     partial.elements.push(rectangleElement());
