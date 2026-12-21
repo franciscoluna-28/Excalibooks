@@ -144,21 +144,64 @@ interface WhiteboardStorage {
   savePage(page: PageDoc): Promise<void>;
   putAsset(id: string, blob: Blob): Promise<void>;
   getAsset(id: string): Promise<Blob | null>;
+  seedMissingPages(notebookId: string, pageCount: number): Promise<number>;
+  getPageSummaries(notebookId: string): Promise<PageSummary[]>;
+  savePageSnapshot(snapshot: PageSnapshot): Promise<void>;
+  getPageSnapshot(
+    notebookId: string,
+    pageNumber: number,
+  ): Promise<PageSnapshot | null>;
 }
 ```
 
-`IndexedDbStorage` implements it with three object stores:
+Creating a notebook is `saveNotebook` with a fresh id: the first save sees no
+existing record and seeds pages `1..pageCount` in the same call.
+
+`IndexedDbStorage` implements it with four object stores:
 
 | Store | Key | Value |
 | --- | --- | --- |
 | `meta` | `notebookId` | `NotebookMeta` |
 | `pages` | `${notebookId}:${pageNumber}` | `PageDoc` |
 | `assets` | `assetId` | `{ id, blob, mimeType, createdAt }` |
+| `snapshots` | `${notebookId}:${pageNumber}` | `PageSnapshot` |
 
 `meta` records written by older builds under the fixed key `"notebook"` are
 re-keyed to `notebookId` on the next `saveNotebook`. A notebook without
 `pagesSeeded` gets its missing pages backfilled once on startup, then saves
 the flag, this way the scan never runs again.
+
+### Notebook lifecycle
+
+- **First run (unchanged contract).** When storage holds no notebooks,
+  startup creates exactly one: fixed id `local-notebook`
+  (`APP_DEFAULTS.persistence.localNotebookId`), title "Untitled notebook",
+  `pageCount` 200, `pagesSeeded: true` with every page written up front,
+  opened at spread 0 / page 1.
+- **Startup open.** `init` opens the most recently updated notebook (first
+  of `listNotebooks`) and restores its persisted `spreadIndex` and
+  `activePageNumber`.
+- **Creating.** User-created notebooks get a fresh `makeId()` id and
+  otherwise the same defaults; an optional title is normalized like a
+  rename (blank falls back to "Untitled notebook"). The app seeds them
+  and switches immediately.
+- **Position.** Each notebook persists where you were in it —
+  `spreadIndex` + `activePageNumber`, written on every navigation — so
+  switching away and back, or reloading, lands on the same spread. The
+  position lives on `NotebookMeta`; there is no separate position map.
+- **Switching.** `switchNotebook` flushes pending debounced page saves for
+  the open notebook, loads the target's meta and spread, restores its
+  position, clears undo history and stale thumbnail captures, and
+  supersedes in-flight switches (last call wins). Page canvases are keyed
+  by `${notebookId}:${pageNumber}` so engines remount per notebook.
+- **Renaming.** Titles are trimmed; blank input falls back to "Untitled
+  notebook". Renames bump `updatedAt` (the notebook then sorts as recently
+  used) and work for any notebook in the list, open or not.
+- **State ownership.** Reactive state and actions live in `store.ts`
+  (`createWhiteboardStore`, zustand). Components read slices through
+  `useWhiteboardStore` and perform work through the `useWhiteboard`
+  commander, which holds no state — so the state library can be swapped
+  without touching consumers.
 
 A future sync API can replace IndexedDB without changing the engine or
 the document model: the archived API design accepted arbitrary page `content`
@@ -170,8 +213,8 @@ schema redesign.
 1. The engine mutates its local scene while the pointer is down.
 2. On drag end, transform end, create, delete, text commit, image insert, or
    eraser end, it calls `onCommit(elements, reason)`.
-3. `WhiteboardView` records a spread snapshot, replaces the page doc's
-   `elements`, and schedules a debounced `savePage`.
+3. The store's `commitPage` records a spread snapshot, replaces the page
+   doc's `elements`, and schedules a debounced `savePage`.
 4. A cross-page transfer updates both page docs under one snapshot and moves the
    selected elements to the adjacent engine.
 5. Undo/redo restores a spread snapshot through `replaceElements` on both

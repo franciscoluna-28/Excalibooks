@@ -18,6 +18,7 @@ geometry.ts    pure bounds, clamping, hit-testing, transforms
 history.ts     spread-level snapshot history
 rough.ts       roughjs drawable generation and Konva-context rendering
 storage.ts     WhiteboardStorage + IndexedDB implementation
+store.ts       whiteboard store (zustand) + commander bindings
 assets.ts      asset blob → object URL cache
 clipboard.ts   in-memory element clipboard + paste preparation
 engine.ts      Konva integration, tools, camera, text, resize, commit flow
@@ -123,7 +124,7 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   active page. A cross-page transfer is one undoable action.
 - Dragging a selected element past an adjacent page boundary transfers it on
   drop when the selection center crosses. The target page is highlighted.
-- Page commits are debounced by the UI layer before writing to storage.
+- Page commits are debounced by the store before writing to storage.
 
 ## App route
 
@@ -132,6 +133,10 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
 - two literal pages per spread
 - editable page titles above each page; blank titles display `Page N`
 - Back/Next navigation
+- sidebar notebook switcher: create notebooks via a minimal title modal,
+  switch between them (each restores its last spread and page), rename
+  inline like the page titles; first run seeds the default
+  `local-notebook`
 - pencil-first toolbar with pencil, eraser, hand, select, image, send to back,
   bring to front, undo, redo, zoom out, and zoom in
 - right-click context menu: cut/copy/paste, bring to front/send to back, delete
