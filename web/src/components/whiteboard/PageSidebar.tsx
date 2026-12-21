@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, Star, X } from "lucide-react";
+import { Plus, Search, Star, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,9 @@ import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -22,13 +24,19 @@ import {
 } from "@/hooks/use-page-sidebar";
 import { cn } from "@/lib/utils";
 import { getPageLabel, normalizePageName } from "@/whiteboard/defaults";
-import type { WhiteboardStorage } from "@/whiteboard/types";
+import type { NotebookMeta, WhiteboardStorage } from "@/whiteboard/types";
+
+import { NotebookRow } from "./NotebookRow";
 
 interface PageSidebarProps {
   storage: WhiteboardStorage;
+  notebooks: NotebookMeta[];
   notebookId: string;
   pageCount: number;
   activePageNumber: number;
+  onSwitchNotebook: (notebookId: string) => void;
+  onCreateNotebook: () => void;
+  onRenameNotebook: (notebookId: string, title: string) => void;
   onNavigate: (pageNumber: number) => void;
   onToggleFavorite: (pageNumber: number, favorite: boolean) => void;
   summariesVersion: number;
@@ -36,9 +44,13 @@ interface PageSidebarProps {
 
 export function PageSidebar({
   storage,
+  notebooks,
   notebookId,
   pageCount,
   activePageNumber,
+  onSwitchNotebook,
+  onCreateNotebook,
+  onRenameNotebook,
   onNavigate,
   onToggleFavorite,
   summariesVersion,
@@ -51,8 +63,32 @@ export function PageSidebar({
   return (
     <Sidebar collapsible="offcanvas">
       <SidebarContent className="p-0">
-        <SidebarGroup className="h-full p-0">
-          <SidebarGroupContent className="h-full min-h-0">
+        <SidebarGroup className="gap-1 border-b border-sidebar-border">
+          <SidebarGroupLabel>Notebooks</SidebarGroupLabel>
+          <SidebarGroupAction
+            type="button"
+            aria-label="New notebook"
+            onClick={onCreateNotebook}
+          >
+            <Plus aria-hidden />
+          </SidebarGroupAction>
+          <SidebarGroupContent className="max-h-56 overflow-y-auto">
+            <SidebarMenu className="gap-1.5 px-1.5 pb-1">
+              {notebooks.map((notebook) => (
+                <SidebarMenuItem key={notebook.id}>
+                  <NotebookRow
+                    notebook={notebook}
+                    active={notebook.id === notebookId}
+                    onSwitch={onSwitchNotebook}
+                    onRename={onRenameNotebook}
+                  />
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup className="min-h-0 flex-1 p-0">
+          <SidebarGroupContent className="flex h-full min-h-0 flex-col">
             <div className="flex flex-col gap-3 border-b border-sidebar-border px-3 py-2.5">
               <span className="truncate text-sm font-medium text-sidebar-foreground">
                 Pages

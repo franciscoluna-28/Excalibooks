@@ -8,6 +8,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { CreateNotebookDialog } from "@/components/whiteboard/CreateNotebookDialog";
 import { PageCanvas } from "@/components/whiteboard/PageCanvas";
 import { PageNav } from "@/components/whiteboard/PageNav";
 import { PageSidebar } from "@/components/whiteboard/PageSidebar";
@@ -23,6 +24,7 @@ const SIDEBAR_OPEN_KEY = "excalibooks.sidebarOpen";
 
 export function WhiteboardView() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [createNotebookOpen, setCreateNotebookOpen] = useState(false);
   const commander = useWhiteboard();
   const meta = useWhiteboardStore((state) => state.meta);
   const pages = useWhiteboardStore((state) => state.pages);
@@ -37,6 +39,7 @@ export function WhiteboardView() {
   const summariesVersion = useWhiteboardStore(
     (state) => state.summariesVersion,
   );
+  const notebooks = useWhiteboardStore((state) => state.notebooks);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useWhiteboardShortcuts({
@@ -88,9 +91,13 @@ export function WhiteboardView() {
       >
         <PageSidebar
           storage={whiteboardStorage}
+          notebooks={notebooks}
           notebookId={meta.id}
           pageCount={meta.pageCount}
           activePageNumber={activePageNumber}
+          onSwitchNotebook={(id) => void commander.switchNotebook(id)}
+          onCreateNotebook={() => setCreateNotebookOpen(true)}
+          onRenameNotebook={commander.renameNotebook}
           onNavigate={(pageNumber) => void commander.goToPage(pageNumber)}
           onToggleFavorite={commander.toggleFavorite}
           summariesVersion={summariesVersion}
@@ -124,7 +131,10 @@ export function WhiteboardView() {
                 const active = pageNumber === activePageNumber;
                 const transferTarget = pageNumber === transferTargetPage;
                 return (
-                  <div key={pageNumber} className="flex flex-col gap-2">
+                  <div
+                    key={`${meta.id}:${pageNumber}`}
+                    className="flex flex-col gap-2"
+                  >
                     <PageTitle
                       pageNumber={pageNumber}
                       name={page.name}
@@ -189,6 +199,11 @@ export function WhiteboardView() {
           />
         </SidebarInset>
       </SidebarProvider>
+      <CreateNotebookDialog
+        open={createNotebookOpen}
+        onOpenChange={setCreateNotebookOpen}
+        onCreate={(title) => void commander.createNotebook(title)}
+      />
     </TooltipProvider>
   );
 }
