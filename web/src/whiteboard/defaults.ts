@@ -7,6 +7,9 @@ import type {
   Tool,
 } from "./types";
 
+const INITIAL_ELEMENT_DIMENSION = 1;
+const DEFAULT_ELEMENT_OPACITY = 1;
+
 type AppDefaultsShape = {
   defaultTool: Tool;
   page: {
@@ -245,8 +248,8 @@ export function createElementBase(
     type,
     x: 0,
     y: 0,
-    width: 1,
-    height: 1,
+    width: INITIAL_ELEMENT_DIMENSION,
+    height: INITIAL_ELEMENT_DIMENSION,
     angle: 0,
     strokeColor: APP_DEFAULTS.element.ink,
     backgroundColor: "transparent",
@@ -254,7 +257,7 @@ export function createElementBase(
     strokeWidth: APP_DEFAULTS.element.strokeWidth,
     strokeStyle: "solid",
     roughness: APP_DEFAULTS.element.roughness,
-    opacity: 1,
+    opacity: DEFAULT_ELEMENT_OPACITY,
     seed: Math.floor(Math.random() * APP_DEFAULTS.element.maxSeed),
     createdAt: now,
     updatedAt: now,

@@ -1,7 +1,7 @@
 import Konva from "konva";
 
 import { APP_DEFAULTS } from "../defaults";
-import { clamp, radToDeg } from "../geometry";
+import { clamp, MIN_ELEMENT_DIMENSION, radToDeg } from "../geometry";
 import {
   drawRoughDrawable,
   getLinearDrawables,
@@ -22,12 +22,18 @@ import { freedrawOutline } from "./freedraw-outline";
 
 const { transformer: transformerDefaults } = APP_DEFAULTS;
 
+export const MIN_STAGE_DIMENSION = 1;
 const MIN_HIT_STROKE_WIDTH = 14;
 const FREEDRAW_HIT_STROKE_WIDTH = 24;
 const MIN_TRANSFORM_BOX_SIZE = 4;
 const ROTATION_EPSILON = 1e-4;
 const MARQUEE_DASH = [4, 4];
 const MARQUEE_FILL = "rgba(105, 101, 219, 0.08)";
+const TRANSPARENT_PIXEL_SIZE = 1;
+const SELECTION_OUTLINE_STROKE_WIDTH = 1;
+const KONVA_SHAPE_STROKE_WIDTH = 1;
+const HIT_STROKE_WIDTH_MULTIPLIER = 4;
+const NO_KONVA_STROKE_WIDTH = 0;
 export const THUMBNAIL_PIXEL_RATIO = 0.25;
 
 /** Per-tool node interactivity applied when nodes are created. */
@@ -58,8 +64,8 @@ const TRANSPARENT_PIXEL = (() => {
     return null;
   }
   const canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
+  canvas.width = TRANSPARENT_PIXEL_SIZE;
+  canvas.height = TRANSPARENT_PIXEL_SIZE;
   return canvas;
 })();
 
@@ -104,8 +110,8 @@ export class KonvaView {
 
     this.stage = new Konva.Stage({
       container: options.container,
-      width: Math.max(1, options.container.clientWidth),
-      height: Math.max(1, options.container.clientHeight),
+      width: Math.max(MIN_STAGE_DIMENSION, options.container.clientWidth),
+      height: Math.max(MIN_STAGE_DIMENSION, options.container.clientHeight),
     });
     this.layer = new Konva.Layer();
     this.content = new Konva.Group();
@@ -148,7 +154,7 @@ export class KonvaView {
     });
     this.marquee = new Konva.Rect({
       stroke: transformerDefaults.accentColor,
-      strokeWidth: 1,
+      strokeWidth: SELECTION_OUTLINE_STROKE_WIDTH,
       dash: [...MARQUEE_DASH],
       fill: MARQUEE_FILL,
       visible: false,
@@ -232,8 +238,11 @@ export class KonvaView {
         height: element.height,
         fill: "#000000",
         stroke: "#000000",
-        strokeWidth: 1,
-        hitStrokeWidth: Math.max(MIN_HIT_STROKE_WIDTH, element.strokeWidth * 4),
+        strokeWidth: KONVA_SHAPE_STROKE_WIDTH,
+        hitStrokeWidth: Math.max(
+          MIN_HIT_STROKE_WIDTH,
+          element.strokeWidth * HIT_STROKE_WIDTH_MULTIPLIER,
+        ),
         sceneFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as ShapeElement;
           drawRoughDrawable(
@@ -297,7 +306,10 @@ export class KonvaView {
         fill: "#000000",
         stroke: "#000000",
         strokeWidth: MIN_HIT_STROKE_WIDTH,
-        hitStrokeWidth: Math.max(MIN_HIT_STROKE_WIDTH, element.strokeWidth * 4),
+        hitStrokeWidth: Math.max(
+          MIN_HIT_STROKE_WIDTH,
+          element.strokeWidth * HIT_STROKE_WIDTH_MULTIPLIER,
+        ),
         sceneFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as LinearElement;
           for (const drawable of getLinearDrawables(current)) {
@@ -326,13 +338,13 @@ export class KonvaView {
         fillEnabled: true,
         stroke: element.strokeColor,
         strokeEnabled: true,
-        strokeWidth: 0,
+        strokeWidth: NO_KONVA_STROKE_WIDTH,
         lineJoin: "round",
         lineCap: "round",
         tension: 0,
         hitStrokeWidth: Math.max(
           FREEDRAW_HIT_STROKE_WIDTH,
-          element.strokeWidth * 4,
+          element.strokeWidth * HIT_STROKE_WIDTH_MULTIPLIER,
         ),
         hitFunc: (context: Konva.Context, shape: Konva.Shape) => {
           const current = shape.getAttr("element") as FreedrawElement;
@@ -360,8 +372,8 @@ export class KonvaView {
         listening: style.active,
       });
       const textNode = node as Konva.Text;
-      const width = Math.max(1, textNode.width());
-      const height = Math.max(1, textNode.height());
+      const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
+      const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
       measured = { width, height };
       textNode.offset({ x: width / 2, y: height / 2 });
       textNode.position({
@@ -439,7 +451,7 @@ export class KonvaView {
     node.fill(element.strokeColor);
     node.fillEnabled(true);
     node.strokeEnabled(true);
-    node.strokeWidth(0);
+    node.strokeWidth(NO_KONVA_STROKE_WIDTH);
     node.position({
       x: element.x + element.width / 2,
       y: element.y + element.height / 2,

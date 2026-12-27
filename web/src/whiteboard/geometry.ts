@@ -219,9 +219,11 @@ export interface PointBounds extends Rect {
   points: Point[];
 }
 
+export const MIN_ELEMENT_DIMENSION = 1;
+
 export function boundsFromPoints(
   points: readonly Point[],
-  minimumSize = 1,
+  minimumSize = MIN_ELEMENT_DIMENSION,
 ): PointBounds {
   if (points.length === 0) {
     return { x: 0, y: 0, width: minimumSize, height: minimumSize, points: [] };

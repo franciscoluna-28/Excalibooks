@@ -9,6 +9,7 @@ import {
   degToRad,
   getElementAABB,
   hitElement,
+  MIN_ELEMENT_DIMENSION,
   rectify,
   rectsIntersect,
 } from "../geometry";
@@ -42,7 +43,12 @@ import {
   type InteractionHost,
   type PointerInput,
 } from "./interaction";
-import { fontFamily, KonvaView, THUMBNAIL_PIXEL_RATIO } from "./konva-view";
+import {
+  fontFamily,
+  KonvaView,
+  MIN_STAGE_DIMENSION,
+  THUMBNAIL_PIXEL_RATIO,
+} from "./konva-view";
 import { SceneDocument } from "./scene";
 import { TOOL_META } from "./tools";
 
@@ -59,6 +65,8 @@ const MIN_TEXT_SCALE = 0.01;
 const MIN_FONT_SIZE = 6;
 const MIN_TEXT_EDIT_WIDTH = 24;
 const SCALE_SNAP_EPSILON = 1e-3;
+const NO_IMAGE_STROKE_WIDTH = 0;
+const MAX_IMAGE_SCALE = 1;
 
 export interface WhiteboardEngineOptions {
   container: HTMLDivElement;
@@ -267,12 +275,12 @@ export class WhiteboardEngine {
     const maxWidth = this.pageSize.width * IMAGE_MAX_PAGE_FRACTION;
     const maxHeight = this.pageSize.height * IMAGE_MAX_PAGE_FRACTION;
     const scale = Math.min(
-      1,
-      maxWidth / Math.max(1, input.width),
-      maxHeight / Math.max(1, input.height),
+      MAX_IMAGE_SCALE,
+      maxWidth / Math.max(MIN_ELEMENT_DIMENSION, input.width),
+      maxHeight / Math.max(MIN_ELEMENT_DIMENSION, input.height),
     );
-    const width = Math.max(1, input.width * scale);
-    const height = Math.max(1, input.height * scale);
+    const width = Math.max(MIN_ELEMENT_DIMENSION, input.width * scale);
+    const height = Math.max(MIN_ELEMENT_DIMENSION, input.height * scale);
     const center = this.viewportPageCenter();
     const x = clamp(center.x - width / 2, 0, this.pageSize.width - width);
     const y = clamp(center.y - height / 2, 0, this.pageSize.height - height);
@@ -283,7 +291,7 @@ export class WhiteboardEngine {
         y,
         width,
         height,
-        strokeWidth: 0,
+        strokeWidth: NO_IMAGE_STROKE_WIDTH,
         strokeColor: "#000000",
       }),
       type: "image",
@@ -382,8 +390,8 @@ export class WhiteboardEngine {
     textNode.fontSize(element.fontSize);
     textNode.fontFamily(fontFamily(element.fontFamily));
     textNode.lineHeight(element.lineHeight);
-    const width = Math.max(1, textNode.width());
-    const height = Math.max(1, textNode.height());
+    const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
+    const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
     element.width = width;
     element.height = height;
     textNode.position({
@@ -533,8 +541,8 @@ export class WhiteboardEngine {
     if (this.destroyed) {
       return;
     }
-    const width = Math.max(1, this.container.clientWidth);
-    const height = Math.max(1, this.container.clientHeight);
+    const width = Math.max(MIN_STAGE_DIMENSION, this.container.clientWidth);
+    const height = Math.max(MIN_STAGE_DIMENSION, this.container.clientHeight);
     this.view.stage.size({ width, height });
     this.fitPage();
   }
@@ -818,7 +826,7 @@ export class WhiteboardEngine {
       ...createElementBase("text", {
         x: point.x,
         y: point.y,
-        width: 1,
+        width: MIN_ELEMENT_DIMENSION,
         height: elementDefaults.font.size * elementDefaults.font.lineHeight,
         strokeWidth: TEXT_STROKE_WIDTH,
       }),
@@ -1075,8 +1083,8 @@ export class WhiteboardEngine {
       const textNode = node as Konva.Text;
       element.fontSize = Math.max(MIN_FONT_SIZE, element.fontSize * scale);
       textNode.fontSize(element.fontSize);
-      const width = Math.max(1, textNode.width());
-      const height = Math.max(1, textNode.height());
+      const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
+      const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
       element.width = width;
       element.height = height;
       element.x = center.x - width / 2;
@@ -1093,10 +1101,10 @@ export class WhiteboardEngine {
       return;
     }
 
-    const oldWidth = Math.max(1, element.width);
-    const oldHeight = Math.max(1, element.height);
-    const width = Math.max(1, oldWidth * scaleX);
-    const height = Math.max(1, oldHeight * scaleY);
+    const oldWidth = Math.max(MIN_ELEMENT_DIMENSION, element.width);
+    const oldHeight = Math.max(MIN_ELEMENT_DIMENSION, element.height);
+    const width = Math.max(MIN_ELEMENT_DIMENSION, oldWidth * scaleX);
+    const height = Math.max(MIN_ELEMENT_DIMENSION, oldHeight * scaleY);
 
     element.width = width;
     element.height = height;

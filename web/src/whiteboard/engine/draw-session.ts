@@ -1,5 +1,10 @@
 import { APP_DEFAULTS, createElementBase } from "../defaults";
-import { boundsFromPoints, clampPointToPage, rectify } from "../geometry";
+import {
+  boundsFromPoints,
+  clampPointToPage,
+  MIN_ELEMENT_DIMENSION,
+  rectify,
+} from "../geometry";
 import type {
   FreedrawElement,
   FreedrawPoint,
@@ -16,6 +21,8 @@ const { element: elementDefaults } = APP_DEFAULTS;
 const FREEDRAW_STROKE_WIDTH = 2.4;
 const DEFAULT_RECT_RADIUS = 12;
 const DEFAULT_PRESSURE = 0.5;
+const NO_CONTACT_PRESSURE = 0;
+const MIN_FREEDRAW_SAMPLES = 2;
 
 export type DrawKind = "shape" | "linear" | "free";
 
@@ -51,7 +58,7 @@ export function pointerPressure(
 } {
   const pointerType = event.pointerType;
   const pressure = event.pressure;
-  if (pointerType === "pen" && pressure > 0) {
+  if (pointerType === "pen" && pressure > NO_CONTACT_PRESSURE) {
     return { pressure, simulate: false };
   }
   return { pressure: DEFAULT_PRESSURE, simulate: true };
@@ -75,8 +82,8 @@ export function createDrawElement(
       ...createElementBase("freedraw", {
         x: start.x,
         y: start.y,
-        width: 1,
-        height: 1,
+        width: MIN_ELEMENT_DIMENSION,
+        height: MIN_ELEMENT_DIMENSION,
         strokeWidth: FREEDRAW_STROKE_WIDTH,
       }),
       type: "freedraw",
@@ -95,8 +102,8 @@ export function createDrawElement(
       ...createElementBase(tool, {
         x: start.x,
         y: start.y,
-        width: 1,
-        height: 1,
+        width: MIN_ELEMENT_DIMENSION,
+        height: MIN_ELEMENT_DIMENSION,
         strokeWidth: elementDefaults.strokeWidth,
       }),
       type: tool,
@@ -114,8 +121,8 @@ export function createDrawElement(
     ...createElementBase(tool, {
       x: start.x,
       y: start.y,
-      width: 1,
-      height: 1,
+      width: MIN_ELEMENT_DIMENSION,
+      height: MIN_ELEMENT_DIMENSION,
       strokeWidth: elementDefaults.strokeWidth,
     }),
     type: tool,
@@ -175,13 +182,13 @@ export function appendFreedrawSamples(
   for (const sample of samples) {
     const pressure = element.simulatePressure
       ? DEFAULT_PRESSURE
-      : sample.pressure > 0
+      : sample.pressure > NO_CONTACT_PRESSURE
         ? sample.pressure
         : previous;
     raw.push({ x: sample.point.x, y: sample.point.y, pressure });
     previous = pressure;
   }
-  const bounds = boundsFromPoints(raw, 1);
+  const bounds = boundsFromPoints(raw, MIN_ELEMENT_DIMENSION);
   element.x = bounds.x;
   element.y = bounds.y;
   element.width = bounds.width;
@@ -197,7 +204,7 @@ export function updateLinearBounds(
   start: Point,
   end: Point,
 ): void {
-  const bounds = boundsFromPoints([start, end], 1);
+  const bounds = boundsFromPoints([start, end], MIN_ELEMENT_DIMENSION);
   element.x = bounds.x;
   element.y = bounds.y;
   element.width = bounds.width;
@@ -213,8 +220,8 @@ export function updateShapeBounds(
   const rect = rectify(start.x, start.y, end.x, end.y);
   element.x = rect.x;
   element.y = rect.y;
-  element.width = Math.max(1, rect.width);
-  element.height = Math.max(1, rect.height);
+  element.width = Math.max(MIN_ELEMENT_DIMENSION, rect.width);
+  element.height = Math.max(MIN_ELEMENT_DIMENSION, rect.height);
 }
 
 function distance(start: Point, end: Point): number {
@@ -232,7 +239,7 @@ export function isDrawComplete(
 ): boolean {
   switch (state.kind) {
     case "free":
-      return (state.raw?.length ?? 0) >= 2;
+      return (state.raw?.length ?? 0) >= MIN_FREEDRAW_SAMPLES;
     case "linear":
       return distance(state.start, state.last) >= elementDefaults.minSize;
     case "shape":

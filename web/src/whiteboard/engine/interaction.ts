@@ -3,6 +3,10 @@ import type { PageSize, Point, Tool, TransferDirection } from "../types";
 import type { DrawState } from "./draw-session";
 import { TOOL_META } from "./tools";
 
+// PointerEvent.button codes: primary is 0; auxiliary/middle is 1.
+const PRIMARY_POINTER_BUTTON = 0;
+const MIDDLE_POINTER_BUTTON = 1;
+
 /**
  * The single active pointer interaction. A discriminated union makes
  * "exactly one interaction at a time" structural: pan, marquee, draw,
@@ -98,7 +102,10 @@ export class InteractionController {
     if (input.pointerType === "touch") {
       return;
     }
-    if (input.button !== 0 && input.button !== 1) {
+    if (
+      input.button !== PRIMARY_POINTER_BUTTON &&
+      input.button !== MIDDLE_POINTER_BUTTON
+    ) {
       return;
     }
     this.host.activateFromPointer();
@@ -108,7 +115,7 @@ export class InteractionController {
 
     const pageSize = this.host.pageSize();
 
-    if (input.button === 1 || this.host.tool() === "hand") {
+    if (input.button === MIDDLE_POINTER_BUTTON || this.host.tool() === "hand") {
       const pointer = this.host.screenPointer();
       if (!pointer) {
         return;
