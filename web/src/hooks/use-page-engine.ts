@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { loadAssetUrl } from "@/whiteboard/assets";
 import { WhiteboardEngine } from "@/whiteboard/engine";
 import type {
-  CommitReason,
   ContextMenuRequest,
   ElementTransferRequest,
   PageDoc,
@@ -19,11 +18,7 @@ interface UsePageEngineOptions {
   active: boolean;
   tool: Tool;
   onActivate: (pageNumber: number) => void;
-  onCommit: (
-    pageNumber: number,
-    elements: SceneElement[],
-    reason: CommitReason,
-  ) => void;
+  onCommit: (pageNumber: number, elements: SceneElement[]) => void;
   onToolChange: (tool: Tool) => void;
   onReady: (pageNumber: number, engine: WhiteboardEngine | null) => void;
   onTransferRequest?: (
@@ -101,9 +96,7 @@ export function usePageEngine({
         active: initialActiveRef.current,
         tool: initialToolRef.current,
         callbacks: {
-          onCommit: (elements, reason) =>
-            onCommitRef.current(pageNumber, elements, reason),
-          onSelectionChange: () => {},
+          onCommit: (elements) => onCommitRef.current(pageNumber, elements),
           onTextEditRequest: (request) => setTextEdit(request),
           onToolChange: (nextTool) => onToolChangeRef.current(nextTool),
           onZoomChange: (percent) => setZoomPercent(percent),

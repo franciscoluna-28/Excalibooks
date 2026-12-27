@@ -12,18 +12,36 @@ A bounded, notebook-style whiteboard built on **Konva** with an
 The library is split so the document contract is independent of the renderer:
 
 ```text
-types.ts       document and engine contracts only (no runtime imports)
-defaults.ts    page sizes, defaults, factories
-geometry.ts    pure bounds, clamping, hit-testing, transforms
-history.ts     spread-level snapshot history
-rough.ts       roughjs drawable generation and Konva-context rendering
-storage.ts     WhiteboardStorage + IndexedDB implementation
-store.ts       whiteboard store (zustand) + commander bindings
-assets.ts      asset blob → object URL cache
-clipboard.ts   in-memory element clipboard + paste preparation
-engine.ts      Konva integration, tools, camera, text, resize, commit flow
-index.ts       public exports
+types.ts          document and engine contracts only (no runtime imports)
+defaults.ts       page sizes, defaults, factories
+geometry.ts       pure bounds, clamping, hit-testing, transforms
+history.ts        spread-level snapshot history
+rough.ts          roughjs drawable generation and Konva-context rendering
+storage.ts        WhiteboardStorage + IndexedDB implementation
+store.ts          whiteboard store (zustand) + commander bindings
+assets.ts         asset blob → object URL cache
+clipboard.ts      in-memory element clipboard + paste preparation
+engine/           Konva integration, one concern per module:
+  scene.ts            SceneDocument: elements + selection, invariants
+  camera.ts           fit/zoom/screen↔page math (pure)
+  tools.ts            per-tool behavior registry (cursor, draws, policy)
+  draw-session.ts     draw state machine: create/update/complete (pure)
+  freedraw-outline.ts perfect-freehand outline math (pure)
+  interaction.ts      pointer state machine: pan/marquee/draw/erase/drag
+  konva-view.ts       Konva scene graph, nodes, transformer, thumbnails
+  engine.ts           facade: composition + public API
+  index.ts            public exports
+index.ts          public exports
 ```
+
+Invariants are enforced by the owning module, not by convention:
+
+- `SceneDocument` keeps element ids unique and the selection a subset of
+  the scene on every mutation, and hands out cloned snapshots only.
+- `Interaction` is a discriminated union, so exactly one pointer
+  interaction can be active at a time.
+- `Camera` clamps itself on every fit/zoom/pan.
+- `TOOL_META` is the single source of per-tool behavior.
 
 ## Engine usage
 
@@ -37,7 +55,6 @@ const engine = new WhiteboardEngine({
     onCommit(elements, reason) {
       // pageDoc.elements = elements; schedule persistence
     },
-    onSelectionChange(ids) {},
     onTextEditRequest(request) {
       // render a textarea over request.rect, then call engine.commitText
     },
@@ -66,6 +83,32 @@ Public methods:
 - `beginTextEdit(elementId)`, `commitText(elementId, value)`
 - `destroy()`
 
+## Storage
+
+`storage.ts` defines the `WhiteboardStorage` strategy interface;
+`IndexedDbStorage` is the production implementation (IndexedDB). The store
+receives it as a constructor argument (`createWhiteboardStore(storage)`), so
+swapping backends never touches store or engine code. The engine never
+imports storage — it commits through callbacks, and the store is the
+**single writer**:
+
+```mermaid
+flowchart TD
+    E["WhiteboardEngine<br/>(SceneDocument)"] -->|"onCommit snapshot"| R["React<br/>use-page-engine → PageCanvas"]
+    R -->|"commander.commitPage"| S["zustand store<br/>single source of truth"]
+    S -->|"debounced savePage · flush on tab hide"| W["WhiteboardStorage (strategy)"]
+    W --> IDB["IndexedDbStorage → IndexedDB"]
+    UI["sidebar · image loading"] -.->|"read-only: summaries, thumbnails, asset blobs"| W
+```
+
+- **Writes** all go through the store: debounced page saves, notebook
+  metadata, page snapshots (thumbnails), and assets — flushed on
+  `visibilitychange`/`pagehide`.
+- **Reads** bypass the store: the sidebar loads summaries and thumbnails
+  directly, and `use-page-engine` resolves image blobs to object URLs.
+- Undo history, save debounce, and `summariesVersion` bumps are store policy;
+  storage only reads and writes records.
+
 ## Clipboard
 
 `clipboard.ts` holds copied elements in a module-level variable: in-memory only,
@@ -75,16 +118,16 @@ never leaks scene data to other tabs or applications. `preparePaste` gives
 pasted copies fresh ids, preserves z-order, places them at the given page point
 (or a 10px offset) and clamps them onto the page.
 
-## Context menu & shortcuts — key choices
+## Context menu & shortcuts â€” key choices
 
 - **Never read the clipboard during render.** `reactCompiler: true` treats a
   zero-arg call like `hasClipboard()` as pure and caches it in a memo slot with
-  no dependencies — computed once at mount (empty) and frozen forever, which
+  no dependencies â€” computed once at mount (empty) and frozen forever, which
   kept Paste permanently disabled. The menu reads it in the `onOpenChange`
   handler and stores it in `useState`, which the compiler tracks as reactive.
   The same rule applies to any future impure render-time read.
 - **Copying nothing never clears the clipboard.** `copyElements([])` is a
-  no-op, so a stray `⌘C` with an empty selection cannot wipe a copied element.
+  no-op, so a stray `âŒ˜C` with an empty selection cannot wipe a copied element.
 - **Right-click never draws.** Konva fires `pointerdown` for any button, so the
   engine ignores everything except left (0) and middle (1); right-click belongs
   to the context menu alone. The menu's hit-test is pure geometry
@@ -99,7 +142,7 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   repeats do not stack exactly. Both are clamped onto the page.
 - **Shortcuts mirror Excalidraw's help dialog** for the features this app
   ships (clipboard, delete, select all, undo/redo, z-order edges, zoom) and
-  skip nothing else. Z-order uses `⌘⌥]`/`⌘⌥[` on macOS and `⌘⇧]`/`⌘⇧[` on
+  skip nothing else. Z-order uses `âŒ˜âŒ¥]`/`âŒ˜âŒ¥[` on macOS and `âŒ˜â‡§]`/`âŒ˜â‡§[` on
   Windows, matched via `event.code` so layout and modifier-driven `event.key`
   changes cannot break it. Handlers ignore keystrokes aimed at
   inputs/textareas/contenteditable.
@@ -141,9 +184,9 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   bring to front, undo, redo, zoom out, and zoom in
 - right-click context menu: cut/copy/paste, bring to front/send to back, delete
   on an element; paste and select all on blank space
-- Excalidraw keyboard shortcuts: `⌘/Ctrl+X C V A Z`, `Delete`/`Backspace`,
-  `⌘/Ctrl+⇧Z` (and `⌘/Ctrl+Y` on Windows) redo, `⌘/Ctrl+⇧]`/`⌘/Ctrl+⌥]`
-  z-order edges, `⌘/Ctrl++ - 0` zoom
+- Excalidraw keyboard shortcuts: `âŒ˜/Ctrl+X C V A Z`, `Delete`/`Backspace`,
+  `âŒ˜/Ctrl+â‡§Z` (and `âŒ˜/Ctrl+Y` on Windows) redo, `âŒ˜/Ctrl+â‡§]`/`âŒ˜/Ctrl+âŒ¥]`
+  z-order edges, `âŒ˜/Ctrl++ - 0` zoom
 - active-page zoom percentage in the bottom-left as a read-only indicator
 - IndexedDB persistence
 - no API calls

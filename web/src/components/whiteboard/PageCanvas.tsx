@@ -5,7 +5,6 @@ import { useState } from "react";
 import { usePageEngine } from "@/hooks/use-page-engine";
 import type { WhiteboardEngine } from "@/whiteboard/engine";
 import type {
-  CommitReason,
   ContextMenuRequest,
   ElementTransferRequest,
   HandFont,
@@ -23,11 +22,7 @@ interface PageCanvasProps {
   active: boolean;
   tool: Tool;
   onActivate: (pageNumber: number) => void;
-  onCommit: (
-    pageNumber: number,
-    elements: SceneElement[],
-    reason: CommitReason,
-  ) => void;
+  onCommit: (pageNumber: number, elements: SceneElement[]) => void;
   onToolChange: (tool: Tool) => void;
   onReady: (pageNumber: number, engine: WhiteboardEngine | null) => void;
   onTransferRequest?: (

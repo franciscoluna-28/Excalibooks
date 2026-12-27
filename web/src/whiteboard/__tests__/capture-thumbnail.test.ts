@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { WhiteboardEngine } from "@/whiteboard/engine";
+import { KonvaView } from "@/whiteboard/engine/konva-view";
 
 const SAMPLE_PHOTO = readFileSync(
   join(__dirname, "fixtures", "sample-photo.jpg"),
@@ -26,26 +26,26 @@ function visibility(initial: boolean): VisibilityMock {
   };
 }
 
-function fakeEngine(options?: { toDataURL?: ReturnType<typeof vi.fn> }) {
+function fakeView(options?: { toDataURL?: ReturnType<typeof vi.fn> }) {
   const transformer = visibility(true);
   const marquee = visibility(false);
   const toDataURL = options?.toDataURL ?? vi.fn(() => THUMB);
 
-  const engine = {
+  const view = {
     transformer,
     marquee,
     stage: { toDataURL },
-    captureThumbnail: WhiteboardEngine.prototype.captureThumbnail,
+    captureThumbnail: KonvaView.prototype.captureThumbnail,
   };
 
-  return { engine, transformer, marquee, toDataURL };
+  return { view, transformer, marquee, toDataURL };
 }
 
-describe("WhiteboardEngine.captureThumbnail", () => {
+describe("KonvaView.captureThumbnail", () => {
   it("returns the real sample photo as a jpeg data URL at the default pixel ratio", () => {
-    const { engine, toDataURL } = fakeEngine();
+    const { view, toDataURL } = fakeView();
 
-    const thumb = engine.captureThumbnail();
+    const thumb = view.captureThumbnail();
 
     expect(thumb).toBe(THUMB);
     expect(thumb.startsWith("data:image/jpeg;base64,")).toBe(true);
@@ -54,15 +54,15 @@ describe("WhiteboardEngine.captureThumbnail", () => {
   });
 
   it("honors an explicit pixel ratio", () => {
-    const { engine, toDataURL } = fakeEngine();
+    const { view, toDataURL } = fakeView();
 
-    engine.captureThumbnail(0.5);
+    view.captureThumbnail(0.5);
 
     expect(toDataURL).toHaveBeenCalledWith({ pixelRatio: 0.5 });
   });
 
   it("hides selection UI while capturing and restores it after", () => {
-    const { engine, transformer, marquee } = fakeEngine({
+    const { view, transformer, marquee } = fakeView({
       toDataURL: vi.fn(() => {
         expect(transformer.visible()).toBe(false);
         expect(marquee.visible()).toBe(false);
@@ -70,29 +70,29 @@ describe("WhiteboardEngine.captureThumbnail", () => {
       }),
     });
 
-    engine.captureThumbnail();
+    view.captureThumbnail();
 
     expect(transformer.visible()).toBe(true);
     expect(marquee.visible()).toBe(false);
   });
 
   it("restores prior visibility even when toDataURL throws", () => {
-    const { engine, transformer, marquee } = fakeEngine({
+    const { view, transformer, marquee } = fakeView({
       toDataURL: vi.fn(() => {
         throw new Error("canvas exploded");
       }),
     });
 
-    expect(() => engine.captureThumbnail()).toThrow("canvas exploded");
+    expect(() => view.captureThumbnail()).toThrow("canvas exploded");
     expect(transformer.visible()).toBe(true);
     expect(marquee.visible()).toBe(false);
   });
 
   it("restores transformer hidden state that was already hidden", () => {
-    const { engine, transformer } = fakeEngine();
+    const { view, transformer } = fakeView();
     transformer.visible(false);
 
-    engine.captureThumbnail();
+    view.captureThumbnail();
 
     expect(transformer.visible()).toBe(false);
   });

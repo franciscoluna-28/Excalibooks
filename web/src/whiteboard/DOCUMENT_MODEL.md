@@ -116,8 +116,12 @@ so the page schema version stays `1`.
 - `elements` array order is z-order.
 - Bring-to-front and send-to-back reorder selected elements, preserve their
   relative order, and are undoable.
-- Element IDs are unique within a page. Duplicate IDs are deduplicated on
-  load, transfer, and commit by keeping the last (topmost) element.
+- Element IDs are unique within a page. Duplicate IDs from storage are
+  deduplicated on load by keeping the last (topmost) element. At runtime,
+  `SceneDocument` enforces this on every mutation, and
+  `mergeTransferredElements` re-applies it when pages exchange elements.
+- The runtime selection only ever contains IDs present in the scene;
+  `SceneDocument.setSelection` drops anything else.
 - Element IDs and asset IDs are stable and never reused.
 - Linear and freedraw `points` are relative to the element `x/y`.
 - Text width/height are measured from the rendered Konva text.

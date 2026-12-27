@@ -204,7 +204,7 @@ describe("whiteboard store", () => {
     it("flushes pending debounced page saves before switching", async () => {
       const { store, storage } = newStore();
       await store.getState().init();
-      store.getState().commitPage(1, [rectangleElement()], "create");
+      store.getState().commitPage(1, [rectangleElement()]);
 
       await store.getState().createNotebook();
       await settle();

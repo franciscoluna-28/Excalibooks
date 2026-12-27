@@ -40,10 +40,14 @@ export function WhiteboardView() {
     (state) => state.summariesVersion,
   );
   const notebooks = useWhiteboardStore((state) => state.notebooks);
+  // Engine plumbing bypasses the commander on purpose: the curated facade
+  // stays feature-facing, registration and shortcuts reach the store directly.
+  const withEngine = useWhiteboardStore((state) => state.withEngine);
+  const setEngine = useWhiteboardStore((state) => state.setEngine);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useWhiteboardShortcuts({
-    withEngine: commander.withEngine,
+    withEngine,
     onUndo: commander.undo,
     onRedo: commander.redo,
   });
@@ -156,7 +160,7 @@ export function WhiteboardView() {
                         onActivate={commander.activatePage}
                         onCommit={commander.commitPage}
                         onToolChange={commander.setTool}
-                        onReady={commander.setEngine}
+                        onReady={setEngine}
                         onTransferRequest={commander.requestTransfer}
                         onTransferHover={commander.setTransferHover}
                       />

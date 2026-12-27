@@ -189,7 +189,6 @@ export interface ContextMenuRequest {
 
 export interface EngineCallbacks {
   onCommit: (elements: SceneElement[], reason: CommitReason) => void;
-  onSelectionChange: (ids: string[]) => void;
   onTextEditRequest: (request: TextEditRequest | null) => void;
   onToolChange: (tool: Tool) => void;
   onZoomChange?: (percent: number) => void;

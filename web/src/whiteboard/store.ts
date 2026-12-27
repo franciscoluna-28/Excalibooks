@@ -20,7 +20,6 @@ import { cloneElements, SpreadHistory, type SpreadSnapshot } from "./history";
 import { publishSnapshot } from "./snapshot-bus";
 import { whiteboardStorage } from "./storage";
 import type {
-  CommitReason,
   ElementTransferRequest,
   NotebookMeta,
   PageDoc,
@@ -56,11 +55,7 @@ export interface WhiteboardState {
   goToPage: (pageNumber: number) => Promise<void>;
   moveSpread: (delta: number) => Promise<void>;
   activatePage: (pageNumber: number) => void;
-  commitPage: (
-    pageNumber: number,
-    elements: SceneElement[],
-    reason: CommitReason,
-  ) => void;
+  commitPage: (pageNumber: number, elements: SceneElement[]) => void;
   renamePage: (pageNumber: number, rawName: string) => void;
   toggleFavorite: (pageNumber: number, favorite: boolean) => void;
   setEngine: (pageNumber: number, engine: WhiteboardEngine | null) => void;
@@ -94,6 +89,25 @@ function snapshotSpread(
     }
   }
   return snapshot;
+}
+
+/**
+ * Page a transfer or hover targets: the other page of the spread when
+ * `direction` points across it, otherwise `null`.
+ */
+function resolveTransferTarget(
+  meta: NotebookMeta,
+  sourcePageNumber: number,
+  direction: TransferDirection,
+): number | null {
+  const [leftPage, rightPage] = spreadPageNumbers(meta);
+  if (sourcePageNumber === leftPage && direction === "right") {
+    return rightPage;
+  }
+  if (sourcePageNumber === rightPage && direction === "left") {
+    return leftPage;
+  }
+  return null;
 }
 
 async function loadSpreadPages(
@@ -206,9 +220,7 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
         }
         nextPages[pageNumber] = {
           ...current,
-          elements: dedupeElementsById(
-            cloneElements(snapshot.pages[pageNumber]),
-          ),
+          elements: cloneElements(snapshot.pages[pageNumber]),
           updatedAt: nowIso(),
         };
       }
@@ -486,7 +498,7 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
         void storage.saveNotebook(nextMeta);
       },
 
-      commitPage: (pageNumber, elements, _reason) => {
+      commitPage: (pageNumber, elements) => {
         const current = get().pages[pageNumber];
         if (!current) {
           return;
@@ -494,7 +506,7 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
         recordHistory();
         const updated: PageDoc = {
           ...current,
-          elements: dedupeElementsById(elements),
+          elements,
           updatedAt: nowIso(),
         };
         set((state) => ({ pages: { ...state.pages, [pageNumber]: updated } }));
@@ -601,18 +613,11 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
 
       setTransferHover: (sourcePageNumber, direction) => {
         const current = get().meta;
-        if (!current || !direction) {
-          set({ transferTargetPage: null });
-          return;
-        }
-        const [leftPage, rightPage] = spreadPageNumbers(current);
-        if (sourcePageNumber === leftPage && direction === "right") {
-          set({ transferTargetPage: rightPage });
-        } else if (sourcePageNumber === rightPage && direction === "left") {
-          set({ transferTargetPage: leftPage });
-        } else {
-          set({ transferTargetPage: null });
-        }
+        const target =
+          current && direction
+            ? resolveTransferTarget(current, sourcePageNumber, direction)
+            : null;
+        set({ transferTargetPage: target });
       },
 
       requestTransfer: (sourcePageNumber, request) => {
@@ -620,13 +625,11 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
         if (!current) {
           return false;
         }
-        const [leftPage, rightPage] = spreadPageNumbers(current);
-        const targetPageNumber =
-          sourcePageNumber === leftPage && request.direction === "right"
-            ? rightPage
-            : sourcePageNumber === rightPage && request.direction === "left"
-              ? leftPage
-              : null;
+        const targetPageNumber = resolveTransferTarget(
+          current,
+          sourcePageNumber,
+          request.direction,
+        );
         if (targetPageNumber === null) {
           return false;
         }
@@ -639,7 +642,8 @@ export function createWhiteboardStore(storage: WhiteboardStorage) {
           request.direction === "right"
             ? -current.pageSize.width
             : current.pageSize.width;
-        const transferred = cloneElements(request.elements);
+        // The engine hands over a fresh clone it no longer retains.
+        const transferred = request.elements;
         if (transferred.length === 0) {
           return false;
         }
@@ -733,7 +737,10 @@ export type ActionKeys = {
     : never;
 }[keyof WhiteboardState];
 
-export type WhiteboardCommander = Pick<WhiteboardState, ActionKeys>;
+export type WhiteboardCommander = Omit<
+  Pick<WhiteboardState, ActionKeys>,
+  "setEngine" | "withEngine"
+>;
 
 export function createCommander(store: WhiteboardStore): WhiteboardCommander {
   const state = () => store.getState();
@@ -747,20 +754,18 @@ export function createCommander(store: WhiteboardStore): WhiteboardCommander {
     goToPage: (pageNumber) => state().goToPage(pageNumber),
     moveSpread: (delta) => state().moveSpread(delta),
     activatePage: (pageNumber) => state().activatePage(pageNumber),
-    commitPage: (pageNumber, elements, reason) =>
-      state().commitPage(pageNumber, elements, reason),
+    commitPage: (pageNumber, elements) =>
+      state().commitPage(pageNumber, elements),
     renamePage: (pageNumber, rawName) =>
       state().renamePage(pageNumber, rawName),
     toggleFavorite: (pageNumber, favorite) =>
       state().toggleFavorite(pageNumber, favorite),
-    setEngine: (pageNumber, engine) => state().setEngine(pageNumber, engine),
     undo: () => state().undo(),
     redo: () => state().redo(),
     setTransferHover: (sourcePageNumber, direction) =>
       state().setTransferHover(sourcePageNumber, direction),
     requestTransfer: (sourcePageNumber, request) =>
       state().requestTransfer(sourcePageNumber, request),
-    withEngine: (action) => state().withEngine(action),
     insertImage: (file) => state().insertImage(file),
   };
 }

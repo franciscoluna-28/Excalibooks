@@ -1,116 +1,15 @@
-import type Konva from "konva";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createElementBase } from "@/whiteboard/defaults";
-import { pointerPressure, WhiteboardEngine } from "@/whiteboard/engine";
-import type {
-  FreedrawElement,
-  FreedrawPoint,
-  Point,
-  SceneElement,
-} from "@/whiteboard/types";
+import { pointerPressure } from "@/whiteboard/engine";
+import {
+  appendFreedrawSamples,
+  collectFreedrawSamples,
+  createDrawElement,
+} from "@/whiteboard/engine/draw-session";
+import { freedrawOutline } from "@/whiteboard/engine/freedraw-outline";
+import type { FreedrawElement, FreedrawPoint } from "@/whiteboard/types";
 
-type FreedrawInternals = {
-  startDraw(start: Point, event: Konva.KonvaEventObject<PointerEvent>): void;
-  updateDraw(event: Konva.KonvaEventObject<PointerEvent>): void;
-  freedrawOutline(element: FreedrawElement): number[];
-  freedrawSamples(
-    event: Konva.KonvaEventObject<PointerEvent>,
-  ): { point: Point; pressure: number }[];
-  screenToPage(point: Point): Point;
-  pagePoint(): Point | null;
-  renderFreedrawNode(element: FreedrawElement): void;
-};
-
-const internals = WhiteboardEngine.prototype as unknown as FreedrawInternals;
-
-type FakeNode = {
-  points: ReturnType<typeof vi.fn>;
-  closed: ReturnType<typeof vi.fn>;
-  fill: ReturnType<typeof vi.fn>;
-  fillEnabled: ReturnType<typeof vi.fn>;
-  strokeEnabled: ReturnType<typeof vi.fn>;
-  strokeWidth: ReturnType<typeof vi.fn>;
-  position: ReturnType<typeof vi.fn>;
-  offset: ReturnType<typeof vi.fn>;
-};
-
-function fakeNode(): FakeNode {
-  return {
-    points: vi.fn(),
-    closed: vi.fn(),
-    fill: vi.fn(),
-    fillEnabled: vi.fn(),
-    strokeEnabled: vi.fn(),
-    strokeWidth: vi.fn(),
-    position: vi.fn(),
-    offset: vi.fn(),
-  };
-}
-
-function makeDrawContext() {
-  const node = fakeNode();
-  const ctx = {
-    selection: new Set<string>(),
-    updateTransformer: vi.fn(),
-    tool: "freedraw",
-    elements: [] as SceneElement[],
-    drawState: null as {
-      kind: string;
-      elementId: string;
-      start: Point;
-      last: Point;
-      raw?: FreedrawPoint[];
-    } | null,
-    nodes: new Map<string, FakeNode>(),
-    layer: { batchDraw: vi.fn() },
-    pointer: { x: 100, y: 100 },
-    stage: {
-      getPointerPosition: () => ctx.pointer,
-      content: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
-    },
-    pageSize: { width: 1200, height: 1800 },
-    cameraScale: 1,
-    cameraX: 0,
-    cameraY: 0,
-    createNode(element: SceneElement) {
-      ctx.nodes.set(element.id, node);
-    },
-    findElement(id: string) {
-      return ctx.elements.find((element) => element.id === id);
-    },
-    pagePoint: internals.pagePoint,
-    screenToPage: internals.screenToPage,
-    renderFreedrawNode: internals.renderFreedrawNode,
-    freedrawOutline: internals.freedrawOutline,
-    freedrawSamples: internals.freedrawSamples,
-  };
-  return ctx;
-}
-
-type DrawContext = ReturnType<typeof makeDrawContext>;
-
-function pointerEvent(options?: {
-  pointerType?: string;
-  pressure?: number;
-  clientX?: number;
-  clientY?: number;
-  coalesced?: PointerEvent[];
-}): Konva.KonvaEventObject<PointerEvent> {
-  const evt = {
-    pointerType: options?.pointerType ?? "mouse",
-    pressure: options?.pressure ?? 0.5,
-    clientX: options?.clientX ?? 100,
-    clientY: options?.clientY ?? 100,
-    ...(options?.coalesced
-      ? { getCoalescedEvents: () => options.coalesced as PointerEvent[] }
-      : {}),
-  } as unknown as PointerEvent;
-  return { evt } as Konva.KonvaEventObject<PointerEvent>;
-}
-
-function rawPoints(ctx: DrawContext): FreedrawPoint[] {
-  return ctx.drawState?.raw ?? [];
-}
+const PAGE = { width: 1200, height: 1800 };
 
 function freedrawElement(
   overrides: Partial<FreedrawElement> & Pick<FreedrawElement, "points">,
@@ -138,7 +37,7 @@ function polygonArea(flat: readonly number[]): number {
 }
 
 function outlineArea(element: FreedrawElement): number {
-  return polygonArea(internals.freedrawOutline.call(null, element));
+  return polygonArea(freedrawOutline(element));
 }
 
 describe("pointerPressure", () => {
@@ -160,71 +59,75 @@ describe("pointerPressure", () => {
 
 describe("freedraw stroke while drawing", () => {
   it("keeps pen pressure mode and values stable when a zero reading arrives mid-stroke", () => {
-    const ctx = makeDrawContext();
-    internals.startDraw.call(
-      ctx,
-      { x: 100, y: 200 },
-      pointerEvent({
-        pointerType: "pen",
-        pressure: 0.7,
-        clientX: 100,
-        clientY: 200,
-      }),
+    const start = { x: 100, y: 200 };
+    const { element, raw } = createDrawElement(
+      "freedraw",
+      start,
+      pointerPressure({ pointerType: "pen", pressure: 0.7 } as PointerEvent),
     );
-    ctx.pointer = { x: 110, y: 200 };
-    internals.updateDraw.call(
-      ctx,
-      pointerEvent({
-        pointerType: "pen",
-        pressure: 0,
-        clientX: 110,
-        clientY: 200,
-      }),
-    );
-
-    const element = ctx.elements[0] as FreedrawElement;
+    expect(element.type).toBe("freedraw");
+    if (element.type !== "freedraw" || !raw) {
+      throw new Error("expected a freedraw draw start");
+    }
     expect(element.simulatePressure).toBe(false);
-    expect(rawPoints(ctx).map((point) => point.pressure)).toEqual([0.7, 0.7]);
+
+    appendFreedrawSamples(element, raw, [
+      { point: { x: 110, y: 200 }, pressure: 0 },
+    ]);
+
+    expect(raw.map((point) => point.pressure)).toEqual([0.7, 0.7]);
   });
 
   it("appends every coalesced pointer sample, not just one per event", () => {
-    const ctx = makeDrawContext();
-    internals.startDraw.call(
-      ctx,
-      { x: 100, y: 200 },
-      pointerEvent({ clientX: 100, clientY: 200 }),
+    const start = { x: 100, y: 200 };
+    const { element, raw } = createDrawElement(
+      "freedraw",
+      start,
+      pointerPressure({ pointerType: "mouse", pressure: 0.5 } as PointerEvent),
     );
-    ctx.pointer = { x: 110, y: 200 };
+    if (element.type !== "freedraw" || !raw) {
+      throw new Error("expected a freedraw draw start");
+    }
 
-    const coalesced = [
-      { pointerType: "mouse", pressure: 0.5, clientX: 102, clientY: 200 },
-      { pointerType: "mouse", pressure: 0.5, clientX: 106, clientY: 200 },
-      { pointerType: "mouse", pressure: 0.5, clientX: 110, clientY: 200 },
-    ] as unknown as PointerEvent[];
-    internals.updateDraw.call(
-      ctx,
-      pointerEvent({ clientX: 110, clientY: 200, coalesced }),
-    );
+    const samples = collectFreedrawSamples({
+      primary: { x: 110, y: 200 },
+      current: { clientX: 110, clientY: 200, pressure: 0.5 },
+      coalesced: [
+        { clientX: 102, clientY: 200, pressure: 0.5 },
+        { clientX: 106, clientY: 200, pressure: 0.5 },
+        { clientX: 110, clientY: 200, pressure: 0.5 },
+      ],
+      origin: { x: 0, y: 0 },
+      toPage: (point) => point,
+      pageSize: PAGE,
+    });
+    appendFreedrawSamples(element, raw, samples);
 
-    expect(rawPoints(ctx).map((point) => point.x)).toEqual([
-      100, 102, 106, 110,
-    ]);
+    expect(raw.map((point) => point.x)).toEqual([100, 102, 106, 110]);
   });
 
   it("clamps samples to the page while drawing", () => {
-    const ctx = makeDrawContext();
-    internals.startDraw.call(
-      ctx,
-      { x: 1150, y: 300 },
-      pointerEvent({ clientX: 1150, clientY: 300 }),
+    const start = { x: 1150, y: 300 };
+    const { element, raw } = createDrawElement(
+      "freedraw",
+      start,
+      pointerPressure({ pointerType: "mouse", pressure: 0.5 } as PointerEvent),
     );
-    ctx.pointer = { x: 1300, y: 300 };
-    internals.updateDraw.call(
-      ctx,
-      pointerEvent({ clientX: 1300, clientY: 300 }),
-    );
+    if (element.type !== "freedraw" || !raw) {
+      throw new Error("expected a freedraw draw start");
+    }
 
-    const points = rawPoints(ctx);
+    const samples = collectFreedrawSamples({
+      primary: { x: 1300, y: 300 },
+      current: { clientX: 1300, clientY: 300, pressure: 0.5 },
+      coalesced: [],
+      origin: { x: 0, y: 0 },
+      toPage: (point) => point,
+      pageSize: PAGE,
+    });
+    appendFreedrawSamples(element, raw, samples);
+
+    const points = raw;
     expect(points[points.length - 1]).toMatchObject({ x: 1200, y: 300 });
     expect(points.every((point) => point.x <= 1200)).toBe(true);
   });
