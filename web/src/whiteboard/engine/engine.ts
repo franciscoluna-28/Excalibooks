@@ -1055,7 +1055,7 @@ export class WhiteboardEngine {
 
   /**
    * Writes a Konva node's transform back onto its element after a
-   * transformer resize/rotate ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the one remaining nodeÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢model bridge.
+   * transformer resize/rotate -- the remaining node-to-model bridge.
    */
   private syncElementFromNode(node: Konva.Node, clampToPage = true): void {
     const id = node.getAttr("elementId") as string;

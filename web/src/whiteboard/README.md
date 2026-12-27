@@ -118,16 +118,16 @@ never leaks scene data to other tabs or applications. `preparePaste` gives
 pasted copies fresh ids, preserves z-order, places them at the given page point
 (or a 10px offset) and clamps them onto the page.
 
-## Context menu & shortcuts â€” key choices
+## Context menu & shortcuts — key choices
 
 - **Never read the clipboard during render.** `reactCompiler: true` treats a
   zero-arg call like `hasClipboard()` as pure and caches it in a memo slot with
-  no dependencies â€” computed once at mount (empty) and frozen forever, which
+  no dependencies — computed once at mount (empty) and frozen forever, which
   kept Paste permanently disabled. The menu reads it in the `onOpenChange`
   handler and stores it in `useState`, which the compiler tracks as reactive.
   The same rule applies to any future impure render-time read.
 - **Copying nothing never clears the clipboard.** `copyElements([])` is a
-  no-op, so a stray `âŒ˜C` with an empty selection cannot wipe a copied element.
+  no-op, so a stray `⌘C` with an empty selection cannot wipe a copied element.
 - **Right-click never draws.** Konva fires `pointerdown` for any button, so the
   engine ignores everything except left (0) and middle (1); right-click belongs
   to the context menu alone. The menu's hit-test is pure geometry
@@ -142,7 +142,7 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   repeats do not stack exactly. Both are clamped onto the page.
 - **Shortcuts mirror Excalidraw's help dialog** for the features this app
   ships (clipboard, delete, select all, undo/redo, z-order edges, zoom) and
-  skip nothing else. Z-order uses `âŒ˜âŒ¥]`/`âŒ˜âŒ¥[` on macOS and `âŒ˜â‡§]`/`âŒ˜â‡§[` on
+  skip nothing else. Z-order uses `⌘⌥]`/`⌘⌥[` on macOS and `⌘⇧]`/`⌘⇧[` on
   Windows, matched via `event.code` so layout and modifier-driven `event.key`
   changes cannot break it. Handlers ignore keystrokes aimed at
   inputs/textareas/contenteditable.
@@ -184,9 +184,9 @@ pasted copies fresh ids, preserves z-order, places them at the given page point
   bring to front, undo, redo, zoom out, and zoom in
 - right-click context menu: cut/copy/paste, bring to front/send to back, delete
   on an element; paste and select all on blank space
-- Excalidraw keyboard shortcuts: `âŒ˜/Ctrl+X C V A Z`, `Delete`/`Backspace`,
-  `âŒ˜/Ctrl+â‡§Z` (and `âŒ˜/Ctrl+Y` on Windows) redo, `âŒ˜/Ctrl+â‡§]`/`âŒ˜/Ctrl+âŒ¥]`
-  z-order edges, `âŒ˜/Ctrl++ - 0` zoom
+- Excalidraw keyboard shortcuts: `⌘/Ctrl+X C V A Z`, `Delete`/`Backspace`,
+  `⌘/Ctrl+⇧Z` (and `⌘/Ctrl+Y` on Windows) redo, `⌘/Ctrl+⇧]`/`⌘/Ctrl+⌥]`
+  z-order edges, `⌘/Ctrl++ - 0` zoom
 - active-page zoom percentage in the bottom-left as a read-only indicator
 - IndexedDB persistence
 - no API calls
