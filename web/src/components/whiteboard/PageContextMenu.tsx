@@ -30,8 +30,6 @@ export function PageContextMenu({
   request,
   children,
 }: PageContextMenuProps) {
-  // Read when the menu opens, not during render: React Compiler memoizes the
-  // zero-arg hasClipboard() call forever, which would freeze Paste as disabled.
   const [clipboardReady, setClipboardReady] = useState(false);
   const handleOpenChange = (open: boolean) => {
     if (open) {
