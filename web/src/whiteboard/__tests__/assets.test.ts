@@ -8,12 +8,12 @@ import {
   loadAssetUrl,
   putAssetUrl,
 } from "@/whiteboard/assets";
-import { deleteWhiteboardDatabase, getAsset, saveAsset } from "@/workspace/db";
+import { workspaceDb } from "@/workspace/db";
 
 describe("asset URL cache", () => {
   beforeEach(async () => {
     clearAssetUrls();
-    await deleteWhiteboardDatabase();
+    await workspaceDb.deleteDatabase();
   });
 
   afterEach(() => {
@@ -43,7 +43,7 @@ describe("asset URL cache", () => {
 
   it("loads and caches an asset through its notebook", async () => {
     const id = crypto.randomUUID();
-    await saveAsset(
+    await workspaceDb.saveAsset(
       "notebook",
       id,
       new Blob(["stored bytes"], { type: "text/plain" }),
@@ -55,7 +55,7 @@ describe("asset URL cache", () => {
     expect(getCachedAssetUrl(id)).toBe(url);
     expect(await (await fetch(url as string)).text()).toBe("stored bytes");
 
-    expect(await getAsset("other-notebook", id)).toBeNull();
+    expect(await workspaceDb.getAsset("other-notebook", id)).toBeNull();
   });
 
   it("returns null for a missing asset without caching it", async () => {

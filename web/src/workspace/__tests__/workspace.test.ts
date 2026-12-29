@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   APP_DEFAULTS,
@@ -9,15 +9,11 @@ import {
   createPageDoc,
 } from "@/whiteboard/defaults";
 import type { SceneElement } from "@/whiteboard/types";
-import { createWorkspaceController } from "@/workspace/controller";
-import {
-  deleteWhiteboardDatabase,
-  getNotebook,
-  listNotebooks,
-  loadPage,
-  saveWorkspaceChanges,
-} from "@/workspace/db";
+import { workspaceDb } from "@/workspace/db";
 import { selectIsSaving, selectVisiblePages } from "@/workspace/machine";
+import { createWorkspace } from "@/workspace/workspace";
+
+const workspaces: Array<ReturnType<typeof createWorkspace>> = [];
 
 function rectangleElement(): SceneElement {
   return {
@@ -40,150 +36,128 @@ async function waitFor(
   throw new Error(`Timed out: ${message}`);
 }
 
-async function readyController() {
-  const controller = createWorkspaceController({ debounceMs: 5 });
-  controller.actions.boot();
-  await waitFor(
-    () => controller.store.getState().workspace.phase === "ready",
-    "workspace boot",
-  );
-  return controller;
+function isReadyIdle(app: ReturnType<typeof createWorkspace>) {
+  return app.actor.getSnapshot().matches({ ready: "idle" });
 }
 
-describe("workspace controller", () => {
+async function readyWorkspace() {
+  const app = createWorkspace({ database: workspaceDb, debounceMs: 5 });
+  workspaces.push(app);
+  app.boot();
+  await waitFor(() => isReadyIdle(app), "workspace boot");
+  return app;
+}
+
+describe("workspace", () => {
   beforeEach(async () => {
-    await deleteWhiteboardDatabase();
+    await workspaceDb.deleteDatabase();
+  });
+
+  afterEach(() => {
+    for (const app of workspaces.splice(0)) {
+      app.destroy();
+    }
+    vi.restoreAllMocks();
   });
 
   it("boots into a default notebook with virtual blank pages", async () => {
-    const controller = await readyController();
-    const state = controller.store.getState().workspace;
-    expect(state.phase).toBe("ready");
-    if (state.phase !== "ready") {
-      return;
-    }
+    const app = await readyWorkspace();
+    const snapshot = app.actor.getSnapshot();
+    const context = snapshot.context;
 
-    expect(state.notebook.id).toBe(APP_DEFAULTS.persistence.localNotebookId);
-    expect(state.notebook.title).toBe("Untitled notebook");
-    expect(selectVisiblePages(state)).toEqual([1, 2]);
-    expect(state.pages[1].elements).toHaveLength(0);
-    expect(state.pages[2].elements).toHaveLength(0);
-    expect(state.summaries).toHaveLength(APP_DEFAULTS.page.count);
-    expect(await loadPage(state.notebook.id, 1)).toBeNull();
+    expect(context.notebook?.id).toBe(APP_DEFAULTS.persistence.localNotebookId);
+    expect(context.notebook?.title).toBe("Untitled notebook");
+    expect(selectVisiblePages(context)).toEqual([1, 2]);
+    expect(context.pages[1].elements).toHaveLength(0);
+    expect(context.pages[2].elements).toHaveLength(0);
+    expect(context.summaries).toHaveLength(APP_DEFAULTS.page.count);
+    expect(
+      await workspaceDb.loadPage(context.notebook?.id ?? "", 1),
+    ).toBeNull();
   });
 
   it("coalesces page edits and persists them before switching notebooks", async () => {
-    const controller = await readyController();
-    const initial = controller.store.getState().workspace;
-    if (initial.phase !== "ready") {
-      throw new Error("Expected ready workspace");
-    }
-    const originalId = initial.notebook.id;
+    const app = await readyWorkspace();
+    const originalId = app.actor.getSnapshot().context.notebook?.id ?? "";
 
     const element = rectangleElement();
-    controller.actions.commitPage(1, [element]);
-    expect(selectIsSaving(controller.store.getState().workspace)).toBe(true);
+    app.commitPage(1, [element]);
+    expect(selectIsSaving(app.actor.getSnapshot().context)).toBe(true);
 
-    controller.actions.createNotebook("Second");
+    app.createNotebook("Second");
     await waitFor(() => {
-      const state = controller.store.getState().workspace;
+      const snapshot = app.actor.getSnapshot();
       return (
-        state.phase === "ready" &&
-        state.notebook.id !== originalId &&
-        state.transition === null
+        snapshot.matches({ ready: "idle" }) &&
+        snapshot.context.notebook?.id !== originalId
       );
     }, "new notebook");
 
-    const saved = await loadPage(originalId, 1);
+    const saved = await workspaceDb.loadPage(originalId, 1);
     expect(saved?.elements).toEqual([element]);
-    expect((await listNotebooks()).map((row) => row.id)).toHaveLength(2);
+    expect(
+      (await workspaceDb.listNotebooks()).map((row) => row.id),
+    ).toHaveLength(2);
   });
 
   it("keeps a failed write pending until an explicit retry succeeds", async () => {
     let shouldFail = true;
-    const controller = createWorkspaceController({
-      debounceMs: 1000,
-      repository: {
-        saveWorkspaceChanges: async (changes) => {
-          if (shouldFail) {
-            shouldFail = false;
-            throw new Error("quota exceeded");
-          }
-          const { saveWorkspaceChanges } = await import("@/workspace/db");
-          return saveWorkspaceChanges(changes);
-        },
+    const original = workspaceDb.saveWorkspaceChanges.bind(workspaceDb);
+    vi.spyOn(workspaceDb, "saveWorkspaceChanges").mockImplementation(
+      async (changes) => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error("quota exceeded");
+        }
+        return original(changes);
       },
-    });
-    controller.actions.boot();
-    await waitFor(
-      () => controller.store.getState().workspace.phase === "ready",
-      "workspace boot",
     );
-    const ready = controller.store.getState().workspace;
-    if (ready.phase !== "ready") {
-      return;
-    }
-    const notebookId = ready.notebook.id;
 
-    controller.actions.commitPage(1, [rectangleElement()]);
-    await expect(controller.actions.retrySaves()).resolves.toBe(false);
-    const failed = controller.store.getState().workspace;
-    expect(failed.phase === "ready" && failed.saveStatus).toBe("error");
+    const app = await readyWorkspace();
+    const notebookId = app.actor.getSnapshot().context.notebook?.id ?? "";
 
-    await expect(controller.actions.retrySaves()).resolves.toBe(true);
-    const retried = controller.store.getState().workspace;
-    expect(retried.phase === "ready" && retried.saveStatus).toBe("idle");
-    expect((await loadPage(notebookId, 1))?.elements).toHaveLength(1);
+    app.commitPage(1, [rectangleElement()]);
+    await expect(app.retrySaves()).resolves.toBe(false);
+    expect(app.actor.getSnapshot().context.saveStatus).toBe("error");
+
+    await expect(app.retrySaves()).resolves.toBe(true);
+    expect(app.actor.getSnapshot().context.saveStatus).toBe("idle");
+    expect((await workspaceDb.loadPage(notebookId, 1))?.elements).toHaveLength(
+      1,
+    );
   });
 
   it("persists metadata for pages outside the loaded spread", async () => {
-    const controller = await readyController();
-    const ready = controller.store.getState().workspace;
-    if (ready.phase !== "ready") {
-      return;
-    }
-    const notebookId = ready.notebook.id;
+    const app = await readyWorkspace();
+    const notebookId = app.actor.getSnapshot().context.notebook?.id ?? "";
 
-    controller.actions.toggleFavorite(5, true);
+    app.toggleFavorite(5, true);
     await waitFor(
-      () => selectIsSaving(controller.store.getState().workspace),
+      () => selectIsSaving(app.actor.getSnapshot().context),
       "pending favorite save",
     );
-    await controller.actions.retrySaves();
+    await app.retrySaves();
 
-    const page = await loadPage(notebookId, 5);
-    expect(page?.favorite).toBe(true);
-    const state = controller.store.getState().workspace;
-    if (state.phase === "ready") {
-      expect(state.summaries[4].favorite).toBe(true);
-    }
+    expect((await workspaceDb.loadPage(notebookId, 5))?.favorite).toBe(true);
+    expect(app.actor.getSnapshot().context.summaries[4].favorite).toBe(true);
   });
 
   it("undo and redo update the document and schedule a save", async () => {
-    const controller = await readyController();
-    const ready = controller.store.getState().workspace;
-    if (ready.phase !== "ready") {
-      return;
-    }
-    const notebookId = ready.notebook.id;
+    const app = await readyWorkspace();
+    const notebookId = app.actor.getSnapshot().context.notebook?.id ?? "";
 
-    controller.actions.commitPage(1, [rectangleElement()]);
-    controller.actions.commitPage(1, []);
-    controller.actions.undo();
+    app.commitPage(1, [rectangleElement()]);
+    app.commitPage(1, []);
+    app.undo();
+    expect(app.actor.getSnapshot().context.pages[1].elements).toHaveLength(1);
 
-    const afterUndo = controller.store.getState().workspace;
-    expect(
-      afterUndo.phase === "ready" && afterUndo.pages[1].elements,
-    ).toHaveLength(1);
+    app.redo();
+    expect(app.actor.getSnapshot().context.pages[1].elements).toHaveLength(0);
 
-    controller.actions.redo();
-    const afterRedo = controller.store.getState().workspace;
-    expect(
-      afterRedo.phase === "ready" && afterRedo.pages[1].elements,
-    ).toHaveLength(0);
-
-    await controller.actions.retrySaves();
-    expect((await loadPage(notebookId, 1))?.elements).toHaveLength(0);
+    await app.retrySaves();
+    expect((await workspaceDb.loadPage(notebookId, 1))?.elements).toHaveLength(
+      0,
+    );
   });
 
   it("deletes a page, shifts later pages, and reloads the adjusted spread", async () => {
@@ -196,67 +170,57 @@ describe("workspace controller", () => {
     const second = createPageDoc("delete-page-book", 2, { name: "Second" });
     const third = createPageDoc("delete-page-book", 3, { name: "Third" });
     third.elements.push(rectangleElement());
-    await saveWorkspaceChanges({
+    await workspaceDb.saveWorkspaceChanges({
       notebooks: [notebook],
       pages: [second, third],
     });
 
-    const controller = await readyController();
-    const before = controller.store.getState().workspace;
-    expect(before.phase === "ready" && before.activePageNumber).toBe(3);
+    const app = await readyWorkspace();
+    expect(app.actor.getSnapshot().context.activePageNumber).toBe(3);
 
-    controller.actions.deletePage(2);
+    app.deletePage(2);
     await waitFor(() => {
-      const state = controller.store.getState().workspace;
+      const snapshot = app.actor.getSnapshot();
       return (
-        state.phase === "ready" &&
-        state.transition === null &&
-        state.notebook.pageCount === 3
+        snapshot.matches({ ready: "idle" }) &&
+        snapshot.context.notebook?.pageCount === 3
       );
     }, "page deletion");
 
-    const after = controller.store.getState().workspace;
-    if (after.phase !== "ready") {
-      return;
-    }
-    expect(after.activePageNumber).toBe(2);
-    expect(after.pages[1].name).toBeUndefined();
-    expect(after.pages[1].elements).toHaveLength(0);
-    expect(after.pages[2].name).toBe("Third");
-    expect(after.pages[2].elements).toHaveLength(1);
-    expect(after.summaries).toHaveLength(3);
-    expect(after.summaries[1].name).toBe("Third");
-    expect(await loadPage("delete-page-book", 1)).toBeNull();
-    expect((await loadPage("delete-page-book", 2))?.name).toBe("Third");
+    const context = app.actor.getSnapshot().context;
+    expect(context.activePageNumber).toBe(2);
+    expect(context.pages[1].name).toBeUndefined();
+    expect(context.pages[1].elements).toHaveLength(0);
+    expect(context.pages[2].name).toBe("Third");
+    expect(context.pages[2].elements).toHaveLength(1);
+    expect(context.summaries).toHaveLength(3);
+    expect(context.summaries[1].name).toBe("Third");
+    expect(await workspaceDb.loadPage("delete-page-book", 1)).toBeNull();
+    expect((await workspaceDb.loadPage("delete-page-book", 2))?.name).toBe(
+      "Third",
+    );
   });
 
   it("refuses to delete the active notebook", async () => {
-    const controller = await readyController();
-    const ready = controller.store.getState().workspace;
-    if (ready.phase !== "ready") {
-      return;
-    }
-    const notebookId = ready.notebook.id;
+    const app = await readyWorkspace();
+    const notebookId = app.actor.getSnapshot().context.notebook?.id ?? "";
 
-    controller.actions.deleteNotebook(notebookId);
-    expect(controller.store.getState().workspace.phase).toBe("ready");
-    expect(await getNotebook(notebookId)).not.toBeNull();
+    app.deleteNotebook(notebookId);
+    expect(app.actor.getSnapshot().matches({ ready: "idle" })).toBe(true);
+    expect(await workspaceDb.getNotebook(notebookId)).not.toBeNull();
   });
 
   it("loads virtual blank pages into a freshly created notebook", async () => {
-    await saveWorkspaceChanges({
+    await workspaceDb.saveWorkspaceChanges({
       notebooks: [
-        {
-          ...(await import("@/whiteboard/defaults")).createNotebookMeta({
-            id: "stored-book",
-            pageCount: 3,
-          }),
-        },
+        createNotebookMeta({
+          id: "stored-book",
+          pageCount: 3,
+        }),
       ],
     });
 
-    const controller = await readyController();
-    const ready = controller.store.getState().workspace;
-    expect(ready.phase === "ready" && ready.notebook.id).toBe("stored-book");
+    const app = await readyWorkspace();
+    expect(app.actor.getSnapshot().context.notebook?.id).toBe("stored-book");
   });
 });

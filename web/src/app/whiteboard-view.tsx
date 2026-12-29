@@ -28,16 +28,18 @@ import {
   selectHasSaveError,
   selectIsSaving,
   selectVisiblePages,
-} from "@/workspace/machine";
-import { useWorkspaceActions, useWorkspaceState } from "@/workspace/store";
+  useWorkspaceState,
+  workspace,
+} from "@/workspace/workspace";
 
 const SIDEBAR_OPEN_KEY = "excalibooks.sidebarOpen";
 
 export function WhiteboardView() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [createNotebookOpen, setCreateNotebookOpen] = useState(false);
-  const workspace = useWorkspaceState((state) => state);
-  const actions = useWorkspaceActions();
+  const snapshot = useWorkspaceState((state) => state);
+  const context = snapshot.context;
+  const actions = workspace;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useWhiteboardShortcuts({
@@ -47,8 +49,8 @@ export function WhiteboardView() {
   });
 
   useEffect(() => {
-    actions.boot();
-  }, [actions]);
+    workspace.boot();
+  }, []);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_OPEN_KEY);
@@ -60,22 +62,23 @@ export function WhiteboardView() {
     window.localStorage.setItem(SIDEBAR_OPEN_KEY, open ? "1" : "0");
   };
 
-  if (workspace.phase !== "ready") {
+  if (!snapshot.matches("ready") || !context.notebook) {
     return (
       <WhiteboardLoadState
-        status={workspace.phase === "failed" ? "error" : "loading"}
+        status={snapshot.matches("failed") ? "error" : "loading"}
         onRetry={actions.boot}
       />
     );
   }
 
-  const pageNumbers = selectVisiblePages(workspace);
-  const currentNotebookId = selectCurrentNotebookId(workspace);
-  const isSaving = selectIsSaving(workspace);
-  const hasSaveError = selectHasSaveError(workspace);
-  const hasNext = selectHasNext(workspace);
-  const hasPrevious = selectHasPrevious(workspace);
-  const interactive = workspace.transition === null;
+  const notebook = context.notebook;
+  const pageNumbers = selectVisiblePages(context);
+  const currentNotebookId = selectCurrentNotebookId(context);
+  const isSaving = selectIsSaving(context);
+  const hasSaveError = selectHasSaveError(context);
+  const hasNext = selectHasNext(context);
+  const hasPrevious = selectHasPrevious(context);
+  const interactive = snapshot.matches({ ready: "idle" });
 
   return (
     <TooltipProvider delay={300}>
@@ -86,11 +89,11 @@ export function WhiteboardView() {
         className="h-dvh overflow-hidden"
       >
         <PageSidebar
-          notebooks={workspace.notebooks}
-          notebookId={currentNotebookId ?? workspace.notebook.id}
-          activePageNumber={workspace.activePageNumber}
-          summaries={workspace.summaries}
-          thumbnails={workspace.thumbnails}
+          notebooks={context.notebooks}
+          notebookId={currentNotebookId ?? notebook.id}
+          activePageNumber={context.activePageNumber}
+          summaries={context.summaries}
+          thumbnails={context.thumbnails}
           onSwitchNotebook={actions.openNotebook}
           onCreateNotebook={() => setCreateNotebookOpen(true)}
           onNavigate={actions.goToPage}
@@ -101,8 +104,7 @@ export function WhiteboardView() {
           <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
             <SidebarTrigger />
             <span className="text-xs text-muted-foreground">
-              Pages {pageNumbers[0]}–{pageNumbers[1]} of{" "}
-              {workspace.notebook.pageCount}
+              Pages {pageNumbers[0]}–{pageNumbers[1]} of {notebook.pageCount}
             </span>
           </div>
           <WhiteboardSaveStatus
@@ -121,16 +123,16 @@ export function WhiteboardView() {
             </div>
             <div className="flex h-full min-h-0 items-center justify-center gap-8 py-12">
               {pageNumbers.map((pageNumber) => {
-                const page = workspace.pages[pageNumber];
+                const page = context.pages[pageNumber];
                 if (!page) {
                   return null;
                 }
-                const active = pageNumber === workspace.activePageNumber;
+                const active = pageNumber === context.activePageNumber;
                 const transferTarget =
-                  pageNumber === workspace.transferTargetPage;
+                  pageNumber === context.transferTargetPage;
                 return (
                   <div
-                    key={`${workspace.notebook.id}:${pageNumber}`}
+                    key={`${notebook.id}:${pageNumber}`}
                     className="flex flex-col gap-2"
                   >
                     <PageTitle
@@ -149,8 +151,8 @@ export function WhiteboardView() {
                       <PageCanvas
                         page={page}
                         active={active && interactive}
-                        tool={workspace.tool}
-                        revision={workspace.revisions[pageNumber] ?? 0}
+                        tool={context.tool}
+                        revision={context.revisions[pageNumber] ?? 0}
                         registerEditor={actions.registerEditor}
                         onActivate={actions.activatePage}
                         onCommit={actions.commitPage}
@@ -174,7 +176,7 @@ export function WhiteboardView() {
 
           <div className="flex justify-center pb-5">
             <Toolbar
-              tool={workspace.tool}
+              tool={context.tool}
               onToolChange={actions.setTool}
               onUndo={actions.undo}
               onRedo={actions.redo}

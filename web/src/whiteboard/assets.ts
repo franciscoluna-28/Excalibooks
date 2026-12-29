@@ -1,4 +1,4 @@
-import { getAsset } from "@/workspace/db";
+import { workspaceDb } from "@/workspace/db";
 
 const urlCache = new Map<string, string>();
 
@@ -24,7 +24,7 @@ export async function loadAssetUrl(
   if (cached) {
     return cached;
   }
-  const blob = await getAsset(notebookId, assetId);
+  const blob = await workspaceDb.getAsset(notebookId, assetId);
   if (!blob) {
     return null;
   }

@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { APP_DEFAULTS } from "@/whiteboard/defaults";
-import { useWorkspaceActions } from "@/workspace/store";
+import { workspace } from "@/workspace/workspace";
 
 import {
   useWorkspaceDialog,
@@ -49,7 +49,7 @@ function RenameNotebookDialog({
 }: {
   dialog: RenameNotebookDialogState;
 }) {
-  const actions = useWorkspaceActions();
+  const actions = workspace;
   const inputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(dialog.initialTitle);
 
@@ -111,7 +111,7 @@ function DeleteNotebookDialog({
 }: {
   dialog: DeleteNotebookDialogState;
 }) {
-  const actions = useWorkspaceActions();
+  const actions = workspace;
   const close = workspaceDialogActions.close;
   const confirm = () => {
     actions.deleteNotebook(dialog.notebookId);
@@ -146,7 +146,7 @@ function DeleteNotebookDialog({
 }
 
 function DeletePageDialog({ dialog }: { dialog: DeletePageDialogState }) {
-  const actions = useWorkspaceActions();
+  const actions = workspace;
   const close = workspaceDialogActions.close;
   const confirm = () => {
     actions.deletePage(dialog.pageNumber);

@@ -1,12 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createActor } from "xstate";
 
 import {
   createElementBase,
   createNotebookMeta,
   createPageDoc,
 } from "@/whiteboard/defaults";
-import type { SceneElement } from "@/whiteboard/types";
-import { reduce, type WorkspaceState } from "@/workspace/machine";
+import type { NotebookMeta, SceneElement } from "@/whiteboard/types";
+import type { WhiteboardDatabase } from "@/workspace/db";
+import {
+  createWorkspaceMachine,
+  type WorkspaceContext,
+} from "@/workspace/machine";
+import type { WorkspacePersistence } from "@/workspace/persistence";
 
 function rectangle(): SceneElement {
   return {
@@ -16,93 +22,119 @@ function rectangle(): SceneElement {
   };
 }
 
-function readyState(): WorkspaceState {
-  const notebook = createNotebookMeta({ id: "book", pageCount: 4 });
-  return {
-    phase: "ready",
-    notebooks: [notebook],
-    notebook,
-    pages: {
-      1: createPageDoc("book", 1),
-      2: createPageDoc("book", 2),
-    },
-    summaries: [
-      { pageNumber: 1, favorite: false, hasContent: false, updatedAt: "" },
-      { pageNumber: 2, favorite: false, hasContent: false, updatedAt: "" },
-      { pageNumber: 3, favorite: false, hasContent: false, updatedAt: "" },
-      { pageNumber: 4, favorite: false, hasContent: false, updatedAt: "" },
-    ],
-    thumbnails: {},
-    activePageNumber: 1,
-    tool: "freedraw",
-    transferTargetPage: null,
-    saveStatus: "idle",
-    transition: null,
-    revisions: {},
-  };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
-describe("workspace reducer", () => {
-  it("boots only from idle or failed", () => {
-    const idle: WorkspaceState = { phase: "idle" };
-    const first = reduce(idle, { type: "boot" });
-    expect(first.state).toEqual({ phase: "booting" });
-    expect(first.effects).toEqual([{ type: "boot" }]);
-
-    const second = reduce(first.state, { type: "boot" });
-    expect(second.state).toBe(first.state);
-    expect(second.effects).toEqual([]);
-  });
-
-  it("locks structural transitions until the active one resolves", () => {
-    const state = readyState();
-    const opening = reduce(
-      state,
-      { type: "open-notebook-requested", notebookId: "other" },
-      "2026-01-01T00:00:00.000Z",
-    );
-    expect(opening.state.phase === "ready" && opening.state.transition).toEqual(
-      { type: "open-notebook", notebookId: "other" },
-    );
-
-    const blocked = reduce(opening.state, {
-      type: "create-notebook-requested",
-      title: "Ignored",
-    });
-    expect(blocked.state).toBe(opening.state);
-    expect(blocked.effects).toEqual([]);
-
-    const failed = reduce(opening.state, {
-      type: "transition-failed",
-      error: "nope",
-    });
-    expect(
-      failed.state.phase === "ready" && failed.state.transition,
-    ).toBeNull();
-  });
-
-  it("commits a page, updates its summary, and emits one save effect", () => {
-    const state = readyState();
-    const result = reduce(
-      state,
-      {
-        type: "commit-page",
-        pageNumber: 1,
-        elements: [rectangle()],
-      },
-      "2026-01-01T00:00:00.000Z",
-    );
-    expect(result.state.phase).toBe("ready");
-    if (result.state.phase === "ready") {
-      expect(result.state.pages[1].updatedAt).toBe("2026-01-01T00:00:00.000Z");
-      expect(result.state.summaries[0].hasContent).toBe(true);
-      expect(result.state.revisions[1]).toBeUndefined();
+async function waitFor(
+  condition: () => boolean,
+  message: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) {
+      return;
     }
-    expect(result.effects).toEqual([
-      {
-        type: "save-changes",
-        pages: [result.state.phase === "ready" && result.state.pages[1]],
-      },
-    ]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`Timed out: ${message}`);
+}
+
+function setup() {
+  const notebook: NotebookMeta = createNotebookMeta({
+    id: "book",
+    pageCount: 4,
+  });
+  const pages = {
+    1: createPageDoc("book", 1),
+    2: createPageDoc("book", 2),
+  };
+  const summaries = [
+    { pageNumber: 1, favorite: false, hasContent: false, updatedAt: "" },
+    { pageNumber: 2, favorite: false, hasContent: false, updatedAt: "" },
+    { pageNumber: 3, favorite: false, hasContent: false, updatedAt: "" },
+    { pageNumber: 4, favorite: false, hasContent: false, updatedAt: "" },
+  ];
+  const deferredDelete = deferred<void>();
+  const database = {
+    listNotebooks: vi.fn(async () => [notebook]),
+    createNotebookRecord: vi.fn(async () => {}),
+    loadSpread: vi.fn(async () => pages),
+    loadPageSummaries: vi.fn(async () => summaries),
+    loadSnapshots: vi.fn(async () => ({})),
+    deletePage: vi.fn(async () => deferredDelete.promise),
+    saveWorkspaceChanges: vi.fn(async () => {}),
+    loadPage: vi.fn(async () => null),
+  } as unknown as WhiteboardDatabase;
+  const persistence: WorkspacePersistence = {
+    enqueue: vi.fn(),
+    flush: vi.fn(async () => true),
+  };
+  const machine = createWorkspaceMachine({
+    database,
+    persistence,
+    onStructureChange: vi.fn(),
+    notify: vi.fn(),
+  });
+  const actor = createActor(machine).start();
+  return { actor, pages, persistence, deferredDelete };
+}
+
+async function boot(actor: ReturnType<typeof createActor>) {
+  actor.send({ type: "BOOT" });
+  await waitFor(
+    () => actor.getSnapshot().matches({ ready: "idle" }),
+    "machine boot",
+  );
+}
+
+describe("workspace state machine", () => {
+  it("boots into ready and stores the provided context", async () => {
+    const { actor } = setup();
+    await boot(actor);
+    const context = actor.getSnapshot().context as WorkspaceContext;
+    expect(context.notebook?.id).toBe("book");
+    expect(context.pages[1]).toBeDefined();
+    expect(context.summaries).toHaveLength(4);
+  });
+
+  it("locks structural transitions until the active one resolves", async () => {
+    const { actor, deferredDelete } = setup();
+    await boot(actor);
+
+    actor.send({ type: "DELETE_PAGE", pageNumber: 2 });
+    expect(actor.getSnapshot().matches({ ready: "deletingPage" })).toBe(true);
+
+    actor.send({ type: "OPEN_PAGE", pageNumber: 1 });
+    expect(actor.getSnapshot().matches({ ready: "deletingPage" })).toBe(true);
+
+    deferredDelete.resolve();
+    await waitFor(
+      () => actor.getSnapshot().matches({ ready: "idle" }),
+      "delete page completion",
+    );
+  });
+
+  it("commits a page, updates its summary, and enqueues a save", async () => {
+    const { actor, persistence } = setup();
+    await boot(actor);
+
+    actor.send({
+      type: "COMMIT_PAGE",
+      pageNumber: 1,
+      elements: [rectangle()],
+    });
+
+    const snapshot = actor.getSnapshot();
+    expect(snapshot.matches({ ready: "idle" })).toBe(true);
+    const context = snapshot.context as WorkspaceContext;
+    expect(context.pages[1].elements).toHaveLength(1);
+    expect(context.summaries[0].hasContent).toBe(true);
+    expect(persistence.enqueue).toHaveBeenCalledWith({
+      pages: [context.pages[1]],
+    });
   });
 });

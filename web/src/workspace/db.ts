@@ -39,11 +39,7 @@ interface WhiteboardDB extends DBSchema {
 interface LegacyRead {
   keys: IDBValidKey[];
   values: unknown[];
-  keysDone: boolean;
-  valuesDone: boolean;
 }
-
-let dbPromise: Promise<IDBPDatabase<WhiteboardDB>> | null = null;
 
 function isNotebook(value: unknown): value is NotebookMeta {
   const candidate = value as Partial<NotebookMeta> | null;
@@ -126,9 +122,8 @@ function completeLegacyMigration(
     }
     for (const [key, value] of metaPairs) {
       if (key === LEGACY_NOTEBOOK_KEY && isNotebook(value)) {
-        const id = value.id;
-        if (!notebooks.has(id)) {
-          notebooks.set(id, normalizeNotebook(value));
+        if (!notebooks.has(value.id)) {
+          notebooks.set(value.id, normalizeNotebook(value));
         }
       }
     }
@@ -164,30 +159,28 @@ function completeLegacyMigration(
     );
 
     const assetsById = new Map<string, AssetRecord>();
-    if (reads.assets) {
-      for (let index = 0; index < reads.assets.values.length; index += 1) {
-        const value = reads.assets.values[index] as Partial<AssetRecord> | null;
-        if (
-          !value ||
-          typeof value.id !== "string" ||
-          !(value.blob instanceof Blob)
-        ) {
-          continue;
-        }
-        assetsById.set(value.id, {
-          notebookId: "",
-          id: value.id,
-          blob: value.blob,
-          mimeType:
-            typeof value.mimeType === "string"
-              ? value.mimeType
-              : value.blob.type || "application/octet-stream",
-          createdAt:
-            typeof value.createdAt === "string"
-              ? value.createdAt
-              : new Date().toISOString(),
-        });
+    for (const value of reads.assets?.values ?? []) {
+      const asset = value as Partial<AssetRecord> | null;
+      if (
+        !asset ||
+        typeof asset.id !== "string" ||
+        !(asset.blob instanceof Blob)
+      ) {
+        continue;
       }
+      assetsById.set(asset.id, {
+        notebookId: "",
+        id: asset.id,
+        blob: asset.blob,
+        mimeType:
+          typeof asset.mimeType === "string"
+            ? asset.mimeType
+            : asset.blob.type || "application/octet-stream",
+        createdAt:
+          typeof asset.createdAt === "string"
+            ? asset.createdAt
+            : new Date().toISOString(),
+      });
     }
 
     for (const notebook of notebooks.values()) {
@@ -238,54 +231,26 @@ function migrateLegacyStores(rawTx: IDBTransaction): void {
   };
 
   for (const name of existing) {
-    const read: LegacyRead = {
-      keys: [],
-      values: [],
-      keysDone: false,
-      valuesDone: false,
-    };
+    const read: LegacyRead = { keys: [], values: [] };
     reads[name] = read;
     const store = rawTx.objectStore(name);
 
     const keysRequest = store.getAllKeys();
     keysRequest.onsuccess = () => {
       read.keys = keysRequest.result;
-      read.keysDone = true;
       pending -= 1;
       completeWhenReady();
     };
-    keysRequest.onerror = () => {
-      rawTx.abort();
-    };
+    keysRequest.onerror = () => rawTx.abort();
 
     const valuesRequest = store.getAll();
     valuesRequest.onsuccess = () => {
       read.values = valuesRequest.result;
-      read.valuesDone = true;
       pending -= 1;
       completeWhenReady();
     };
-    valuesRequest.onerror = () => {
-      rawTx.abort();
-    };
+    valuesRequest.onerror = () => rawTx.abort();
   }
-}
-
-function openDatabase(): Promise<IDBPDatabase<WhiteboardDB>> {
-  if (!dbPromise) {
-    dbPromise = openDB<WhiteboardDB>(WHITEBOARD_DB_NAME, DB_VERSION, {
-      upgrade(db, oldVersion, _newVersion, transaction) {
-        createV3Stores(db);
-        if (oldVersion > 0 && oldVersion < DB_VERSION) {
-          migrateLegacyStores(unwrap(transaction));
-        }
-      },
-    }).catch((error: unknown) => {
-      dbPromise = null;
-      throw error;
-    });
-  }
-  return dbPromise;
 }
 
 function pageRange(notebookId: string): IDBKeyRange {
@@ -299,260 +264,274 @@ function assetRange(notebookId: string): IDBKeyRange {
   return IDBKeyRange.bound([notebookId, ""], [notebookId, "\uffff"]);
 }
 
-export async function closeWhiteboardDb(): Promise<void> {
-  const pending = dbPromise;
-  dbPromise = null;
-  if (!pending) {
-    return;
-  }
-  try {
-    (await pending).close();
-  } catch {}
-}
-
-export async function deleteWhiteboardDatabase(): Promise<void> {
-  await closeWhiteboardDb();
-  await deleteDB(WHITEBOARD_DB_NAME);
-}
-
-export async function listNotebooks(): Promise<NotebookMeta[]> {
-  const db = await openDatabase();
-  const notebooks = (await db.getAll(NOTEBOOKS)).filter(isNotebook);
-  notebooks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return notebooks;
-}
-
-export async function getNotebook(
-  notebookId: string,
-): Promise<NotebookMeta | null> {
-  const db = await openDatabase();
-  const value = await db.get(NOTEBOOKS, notebookId);
-  return isNotebook(value) ? value : null;
-}
-
-export async function saveWorkspaceChanges(changes: {
-  notebooks?: readonly NotebookMeta[];
-  pages?: readonly PageDoc[];
-}): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction([NOTEBOOKS, PAGES], "readwrite");
-  await Promise.all([
-    ...(changes.notebooks ?? []).map((notebook) =>
-      tx.objectStore(NOTEBOOKS).put(notebook),
-    ),
-    ...(changes.pages ?? []).map((page) => tx.objectStore(PAGES).put(page)),
-  ]);
-  await tx.done;
-}
-
-export async function loadPage(
-  notebookId: string,
-  pageNumber: number,
-): Promise<PageDoc | null> {
-  const db = await openDatabase();
-  const value = await db.get(PAGES, [notebookId, pageNumber]);
-  return isPage(value) ? value : null;
-}
-
 function normalizeLoadedPage(
   notebook: NotebookMeta,
   pageNumber: number,
-  value: unknown,
+  page: PageDoc | undefined,
 ): PageDoc {
-  const page = isPage(value) ? value : createPageDoc(notebook.id, pageNumber);
-  const elements = dedupeElementsById(page.elements);
-  return elements.length === page.elements.length
-    ? page
-    : { ...page, elements };
+  const doc = page ?? createPageDoc(notebook.id, pageNumber);
+  const elements = dedupeElementsById(doc.elements);
+  return elements.length === doc.elements.length ? doc : { ...doc, elements };
 }
 
-export async function loadSpread(
-  notebook: NotebookMeta,
-): Promise<Record<number, PageDoc>> {
-  const db = await openDatabase();
-  const pageNumbers = spreadPageNumbers(notebook);
-  const tx = db.transaction(PAGES, "readonly");
-  const values = await Promise.all(
-    pageNumbers.map((pageNumber) => tx.store.get([notebook.id, pageNumber])),
-  );
-  await tx.done;
-  return Object.fromEntries(
-    pageNumbers.map((pageNumber, index) => [
-      pageNumber,
-      normalizeLoadedPage(notebook, pageNumber, values[index]),
-    ]),
-  );
-}
+/**
+ * Typed IndexedDB repository for the whiteboard.
+ *
+ * Version 3 stores records under compound notebook/page keys and scopes assets
+ * by notebook. Normal reads trust the DBSchema types; runtime validation is
+ * limited to the version-2 migration where old records are untrusted.
+ */
+export class WhiteboardDatabase {
+  private dbPromise: Promise<IDBPDatabase<WhiteboardDB>> | null = null;
 
-export async function loadPageSummaries(
-  notebook: NotebookMeta,
-): Promise<PageSummary[]> {
-  const db = await openDatabase();
-  const pages = await db.getAll(PAGES, pageRange(notebook.id));
-  const byPage = new Map<number, PageDoc>();
-  for (const value of pages) {
-    if (isPage(value) && value.notebookId === notebook.id) {
-      byPage.set(value.pageNumber, value);
+  private openDatabase(): Promise<IDBPDatabase<WhiteboardDB>> {
+    if (!this.dbPromise) {
+      this.dbPromise = openDB<WhiteboardDB>(WHITEBOARD_DB_NAME, DB_VERSION, {
+        upgrade(db, oldVersion, _newVersion, transaction) {
+          createV3Stores(db);
+          if (oldVersion > 0 && oldVersion < DB_VERSION) {
+            migrateLegacyStores(unwrap(transaction));
+          }
+        },
+      }).catch((error: unknown) => {
+        this.dbPromise = null;
+        throw error;
+      });
     }
+    return this.dbPromise;
   }
 
-  return Array.from({ length: notebook.pageCount }, (_, index) => {
-    const pageNumber = index + 1;
-    const page = byPage.get(pageNumber);
-    if (!page) {
-      return {
+  async close(): Promise<void> {
+    const pending = this.dbPromise;
+    this.dbPromise = null;
+    if (!pending) {
+      return;
+    }
+    try {
+      (await pending).close();
+    } catch {}
+  }
+
+  async deleteDatabase(): Promise<void> {
+    await this.close();
+    await deleteDB(WHITEBOARD_DB_NAME);
+  }
+
+  async listNotebooks(): Promise<NotebookMeta[]> {
+    const db = await this.openDatabase();
+    const notebooks = await db.getAll(NOTEBOOKS);
+    notebooks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return notebooks;
+  }
+
+  async getNotebook(notebookId: string): Promise<NotebookMeta | null> {
+    const db = await this.openDatabase();
+    return (await db.get(NOTEBOOKS, notebookId)) ?? null;
+  }
+
+  async createNotebookRecord(notebook: NotebookMeta): Promise<void> {
+    const db = await this.openDatabase();
+    await db.put(NOTEBOOKS, notebook);
+  }
+
+  async saveWorkspaceChanges(changes: {
+    notebooks?: readonly NotebookMeta[];
+    pages?: readonly PageDoc[];
+  }): Promise<void> {
+    const db = await this.openDatabase();
+    const tx = db.transaction([NOTEBOOKS, PAGES], "readwrite");
+    await Promise.all([
+      ...(changes.notebooks ?? []).map((notebook) =>
+        tx.objectStore(NOTEBOOKS).put(notebook),
+      ),
+      ...(changes.pages ?? []).map((page) => tx.objectStore(PAGES).put(page)),
+    ]);
+    await tx.done;
+  }
+
+  async loadPage(
+    notebookId: string,
+    pageNumber: number,
+  ): Promise<PageDoc | null> {
+    const db = await this.openDatabase();
+    return (await db.get(PAGES, [notebookId, pageNumber])) ?? null;
+  }
+
+  async loadSpread(notebook: NotebookMeta): Promise<Record<number, PageDoc>> {
+    const db = await this.openDatabase();
+    const pageNumbers = spreadPageNumbers(notebook);
+    const tx = db.transaction(PAGES, "readonly");
+    const values = await Promise.all(
+      pageNumbers.map((pageNumber) => tx.store.get([notebook.id, pageNumber])),
+    );
+    await tx.done;
+    return Object.fromEntries(
+      pageNumbers.map((pageNumber, index) => [
         pageNumber,
-        favorite: false,
-        hasContent: false,
-        updatedAt: "",
-      };
-    }
-    return {
-      pageNumber,
-      name: page.name,
-      favorite: page.favorite === true,
-      hasContent: page.elements.length > 0,
-      updatedAt: page.updatedAt,
-    };
-  });
-}
-
-export async function loadSnapshots(
-  notebookId: string,
-  pageCount: number,
-): Promise<Record<number, string>> {
-  const db = await openDatabase();
-  const count = Math.min(pageCount, THUMBNAIL_LIMIT);
-  const tx = db.transaction(SNAPSHOTS, "readonly");
-  const pageNumbers = Array.from({ length: count }, (_, index) => index + 1);
-  const values = await Promise.all(
-    pageNumbers.map((pageNumber) => tx.store.get([notebookId, pageNumber])),
-  );
-  await tx.done;
-
-  const thumbnails: Record<number, string> = {};
-  for (let index = 0; index < values.length; index += 1) {
-    const snapshot = values[index];
-    if (isSnapshot(snapshot)) {
-      thumbnails[pageNumbers[index]] = snapshot.svg;
-    }
+        normalizeLoadedPage(notebook, pageNumber, values[index]),
+      ]),
+    );
   }
-  return thumbnails;
-}
 
-export async function deletePage(
-  notebookId: string,
-  pageNumber: number,
-  notebook: NotebookMeta,
-): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction([NOTEBOOKS, PAGES, SNAPSHOTS, ASSETS], "readwrite");
-  const pageStore = tx.objectStore(PAGES);
-  const snapshotStore = tx.objectStore(SNAPSHOTS);
-  const assetStore = tx.objectStore(ASSETS);
-
-  const storedPages = (await pageStore.getAll(pageRange(notebookId))).filter(
-    (page): page is PageDoc => isPage(page) && page.notebookId === notebookId,
-  );
-  const storedSnapshots = (
-    await snapshotStore.getAll(pageRange(notebookId))
-  ).filter(
-    (snapshot): snapshot is PageSnapshot =>
-      isSnapshot(snapshot) && snapshot.notebookId === notebookId,
-  );
-
-  const removedPage = storedPages.find(
-    (page) => page.pageNumber === pageNumber,
-  );
-  const remainingPages = storedPages.flatMap((page) => {
-    if (page.pageNumber === pageNumber) {
-      return [];
-    }
-    return page.pageNumber > pageNumber
-      ? [{ ...page, pageNumber: page.pageNumber - 1 }]
-      : [page];
-  });
-  const remainingSnapshots = storedSnapshots.flatMap((snapshot) => {
-    if (snapshot.pageNumber === pageNumber) {
-      return [];
-    }
-    return snapshot.pageNumber > pageNumber
-      ? [{ ...snapshot, pageNumber: snapshot.pageNumber - 1 }]
-      : [snapshot];
-  });
-
-  const removedAssets = new Set(
-    removedPage?.elements.flatMap((element) =>
-      element.type === "image" ? [element.assetId] : [],
-    ) ?? [],
-  );
-  for (const page of remainingPages) {
-    for (const element of page.elements) {
-      if (element.type === "image") {
-        removedAssets.delete(element.assetId);
+  async loadPageSummaries(notebook: NotebookMeta): Promise<PageSummary[]> {
+    const db = await this.openDatabase();
+    const pages = await db.getAll(PAGES, pageRange(notebook.id));
+    const byPage = new Map<number, PageDoc>();
+    for (const page of pages) {
+      if (page.notebookId === notebook.id) {
+        byPage.set(page.pageNumber, page);
       }
     }
+
+    return Array.from({ length: notebook.pageCount }, (_, index) => {
+      const pageNumber = index + 1;
+      const page = byPage.get(pageNumber);
+      if (!page) {
+        return {
+          pageNumber,
+          favorite: false,
+          hasContent: false,
+          updatedAt: "",
+        };
+      }
+      return {
+        pageNumber,
+        name: page.name,
+        favorite: page.favorite === true,
+        hasContent: page.elements.length > 0,
+        updatedAt: page.updatedAt,
+      };
+    });
   }
 
-  await pageStore.delete(pageRange(notebookId));
-  await snapshotStore.delete(pageRange(notebookId));
-  await Promise.all(remainingPages.map((page) => pageStore.put(page)));
-  await Promise.all(
-    remainingSnapshots.map((snapshot) => snapshotStore.put(snapshot)),
-  );
-  await Promise.all(
-    [...removedAssets].map((assetId) =>
-      assetStore.delete([notebookId, assetId]),
-    ),
-  );
-  await tx.objectStore(NOTEBOOKS).put(notebook);
-  await tx.done;
+  async loadSnapshots(
+    notebookId: string,
+    pageCount: number,
+  ): Promise<Record<number, string>> {
+    const db = await this.openDatabase();
+    const count = Math.min(pageCount, THUMBNAIL_LIMIT);
+    const tx = db.transaction(SNAPSHOTS, "readonly");
+    const pageNumbers = Array.from({ length: count }, (_, index) => index + 1);
+    const values = await Promise.all(
+      pageNumbers.map((pageNumber) => tx.store.get([notebookId, pageNumber])),
+    );
+    await tx.done;
+
+    const thumbnails: Record<number, string> = {};
+    for (let index = 0; index < values.length; index += 1) {
+      const snapshot = values[index];
+      if (snapshot) {
+        thumbnails[pageNumbers[index]] = snapshot.svg;
+      }
+    }
+    return thumbnails;
+  }
+
+  async saveSnapshot(snapshot: PageSnapshot): Promise<void> {
+    const db = await this.openDatabase();
+    await db.put(SNAPSHOTS, snapshot);
+  }
+
+  async saveAsset(
+    notebookId: string,
+    assetId: string,
+    blob: Blob,
+  ): Promise<void> {
+    const db = await this.openDatabase();
+    await db.put(ASSETS, {
+      notebookId,
+      id: assetId,
+      blob,
+      mimeType: blob.type || "application/octet-stream",
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  async getAsset(notebookId: string, assetId: string): Promise<Blob | null> {
+    const db = await this.openDatabase();
+    const record = await db.get(ASSETS, [notebookId, assetId]);
+    return record?.blob ?? null;
+  }
+
+  async deletePage(
+    notebookId: string,
+    pageNumber: number,
+    notebook: NotebookMeta,
+  ): Promise<void> {
+    const db = await this.openDatabase();
+    const tx = db.transaction(
+      [NOTEBOOKS, PAGES, SNAPSHOTS, ASSETS],
+      "readwrite",
+    );
+    const pageStore = tx.objectStore(PAGES);
+    const snapshotStore = tx.objectStore(SNAPSHOTS);
+    const assetStore = tx.objectStore(ASSETS);
+
+    const storedPages = await pageStore.getAll(pageRange(notebookId));
+    const storedSnapshots = await snapshotStore.getAll(pageRange(notebookId));
+
+    const removedPage = storedPages.find(
+      (page) => page.pageNumber === pageNumber,
+    );
+    const remainingPages = storedPages.flatMap((page) => {
+      if (page.pageNumber === pageNumber) {
+        return [];
+      }
+      return page.pageNumber > pageNumber
+        ? [{ ...page, pageNumber: page.pageNumber - 1 }]
+        : [page];
+    });
+    const remainingSnapshots = storedSnapshots.flatMap((snapshot) => {
+      if (snapshot.pageNumber === pageNumber) {
+        return [];
+      }
+      return snapshot.pageNumber > pageNumber
+        ? [{ ...snapshot, pageNumber: snapshot.pageNumber - 1 }]
+        : [snapshot];
+    });
+
+    const removedAssets = new Set(
+      removedPage?.elements.flatMap((element) =>
+        element.type === "image" ? [element.assetId] : [],
+      ) ?? [],
+    );
+    for (const page of remainingPages) {
+      for (const element of page.elements) {
+        if (element.type === "image") {
+          removedAssets.delete(element.assetId);
+        }
+      }
+    }
+
+    await pageStore.delete(pageRange(notebookId));
+    await snapshotStore.delete(pageRange(notebookId));
+    await Promise.all(remainingPages.map((page) => pageStore.put(page)));
+    await Promise.all(
+      remainingSnapshots.map((snapshot) => snapshotStore.put(snapshot)),
+    );
+    await Promise.all(
+      [...removedAssets].map((assetId) =>
+        assetStore.delete([notebookId, assetId]),
+      ),
+    );
+    await tx.objectStore(NOTEBOOKS).put(notebook);
+    await tx.done;
+  }
+
+  async deleteNotebook(notebookId: string): Promise<void> {
+    const db = await this.openDatabase();
+    const tx = db.transaction(
+      [NOTEBOOKS, PAGES, SNAPSHOTS, ASSETS],
+      "readwrite",
+    );
+    await Promise.all([
+      tx.objectStore(NOTEBOOKS).delete(notebookId),
+      tx.objectStore(PAGES).delete(pageRange(notebookId)),
+      tx.objectStore(SNAPSHOTS).delete(pageRange(notebookId)),
+      tx.objectStore(ASSETS).delete(assetRange(notebookId)),
+    ]);
+    await tx.done;
+  }
 }
 
-export async function saveSnapshot(snapshot: PageSnapshot): Promise<void> {
-  const db = await openDatabase();
-  await db.put(SNAPSHOTS, snapshot);
-}
-
-export async function saveAsset(
-  notebookId: string,
-  assetId: string,
-  blob: Blob,
-): Promise<void> {
-  const db = await openDatabase();
-  await db.put(ASSETS, {
-    notebookId,
-    id: assetId,
-    blob,
-    mimeType: blob.type || "application/octet-stream",
-    createdAt: new Date().toISOString(),
-  });
-}
-
-export async function getAsset(
-  notebookId: string,
-  assetId: string,
-): Promise<Blob | null> {
-  const db = await openDatabase();
-  const record = await db.get(ASSETS, [notebookId, assetId]);
-  return record?.blob ?? null;
-}
-
-export async function deleteNotebook(notebookId: string): Promise<void> {
-  const db = await openDatabase();
-  const tx = db.transaction([NOTEBOOKS, PAGES, SNAPSHOTS, ASSETS], "readwrite");
-  await Promise.all([
-    tx.objectStore(NOTEBOOKS).delete(notebookId),
-    tx.objectStore(PAGES).delete(pageRange(notebookId)),
-    tx.objectStore(SNAPSHOTS).delete(pageRange(notebookId)),
-    tx.objectStore(ASSETS).delete(assetRange(notebookId)),
-  ]);
-  await tx.done;
-}
-
-export async function createNotebookRecord(
-  notebook: NotebookMeta,
-): Promise<void> {
-  const db = await openDatabase();
-  await db.put(NOTEBOOKS, notebook);
-}
+export const workspaceDb = new WhiteboardDatabase();

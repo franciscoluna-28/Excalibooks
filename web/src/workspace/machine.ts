@@ -1,6 +1,15 @@
+import { assign, fromPromise, setup } from "xstate";
+
 import {
+  APP_DEFAULTS,
+  createNotebookMeta,
+  createPageDoc,
+  loadPersistedTool,
+  makeId,
   normalizeNotebookTitle,
   normalizePageName,
+  nowIso,
+  savePersistedTool,
   spreadPageNumbers,
 } from "@/whiteboard/defaults";
 import { mergeTransferredElements } from "@/whiteboard/elements";
@@ -10,181 +19,40 @@ import type {
   NotebookMeta,
   PageDoc,
   PageSummary,
-  SceneElement,
-  Tool,
   TransferDirection,
 } from "@/whiteboard/types";
 
-export type SaveStatus = "idle" | "saving" | "error";
+import type { WhiteboardDatabase } from "./db";
+import type { WorkspacePersistence } from "./persistence";
+import type { WorkspaceContext, WorkspaceEvent } from "./types";
 
-export type WorkspaceTransition =
-  | { type: "open-notebook"; notebookId: string }
-  | { type: "open-page"; notebook: NotebookMeta }
-  | { type: "create-notebook"; title?: string }
-  | { type: "delete-notebook"; notebookId: string }
-  | {
-      type: "delete-page";
-      notebook: NotebookMeta;
-      pageNumber: number;
-    };
+export type {
+  SaveStatus,
+  WorkspaceContext,
+  WorkspaceEvent,
+} from "./types";
 
-export interface ReadyWorkspace {
-  phase: "ready";
-  notebooks: NotebookMeta[];
-  notebook: NotebookMeta;
-  pages: Record<number, PageDoc>;
-  summaries: PageSummary[];
-  thumbnails: Record<number, string>;
-  activePageNumber: number;
-  tool: Tool;
-  transferTargetPage: number | null;
-  saveStatus: SaveStatus;
-  transition: WorkspaceTransition | null;
-  revisions: Record<number, number>;
+interface MachineDeps {
+  database: WhiteboardDatabase;
+  persistence: WorkspacePersistence;
+  onStructureChange: () => void;
+  notify: (message: string) => void;
 }
 
-export type WorkspaceState =
-  | { phase: "idle" }
-  | { phase: "booting" }
-  | { phase: "failed"; error: string }
-  | ReadyWorkspace;
-
-export type WorkspaceEffect =
-  | { type: "boot" }
-  | { type: "open-notebook"; notebookId: string }
-  | { type: "open-page"; notebook: NotebookMeta }
-  | { type: "create-notebook"; title?: string }
-  | { type: "delete-notebook"; notebookId: string }
-  | {
-      type: "delete-page";
-      notebook: NotebookMeta;
-      pageNumber: number;
-    }
-  | {
-      type: "save-changes";
-      pages?: PageDoc[];
-      notebooks?: NotebookMeta[];
-    }
-  | {
-      type: "patch-page-metadata";
-      notebookId: string;
-      pageNumber: number;
-      favorite?: boolean;
-      name?: string | null;
-      updatedAt: string;
-    }
-  | { type: "persist-tool"; tool: Tool };
-
-export type WorkspaceEvent =
-  | { type: "boot" }
-  | {
-      type: "boot-success";
-      notebooks: NotebookMeta[];
-      notebook: NotebookMeta;
-      pages: Record<number, PageDoc>;
-      summaries: PageSummary[];
-      thumbnails: Record<number, string>;
-      tool: Tool;
-    }
-  | { type: "boot-failed"; error: string }
-  | { type: "open-notebook-requested"; notebookId: string }
-  | { type: "open-page-requested"; pageNumber: number }
-  | { type: "create-notebook-requested"; title?: string }
-  | { type: "delete-notebook-requested"; notebookId: string }
-  | { type: "delete-page-requested"; pageNumber: number }
-  | {
-      type: "transition-success";
-      mode: "open-notebook" | "open-page" | "create-notebook" | "delete-page";
-      notebook: NotebookMeta;
-      pages: Record<number, PageDoc>;
-      summaries?: PageSummary[];
-      thumbnails?: Record<number, string>;
-    }
-  | { type: "transition-failed"; error: string }
-  | { type: "rename-notebook"; notebookId: string; title: string }
-  | { type: "tool-changed"; tool: Tool }
-  | { type: "activate-page"; pageNumber: number }
-  | {
-      type: "commit-page";
-      pageNumber: number;
-      elements: SceneElement[];
-    }
-  | { type: "rename-page"; pageNumber: number; name: string }
-  | {
-      type: "toggle-favorite";
-      notebookId: string;
-      pageNumber: number;
-      favorite: boolean;
-    }
-  | {
-      type: "transfer-hover";
-      sourcePageNumber: number;
-      direction: TransferDirection | null;
-    }
-  | {
-      type: "transfer-requested";
-      sourcePageNumber: number;
-      direction: TransferDirection;
-      elements: SceneElement[];
-    }
-  | {
-      type: "restore-pages";
-      pages: Record<number, PageDoc>;
-      activePageNumber: number;
-    }
-  | { type: "notebook-deleted"; notebookId: string }
-  | {
-      type: "snapshot-captured";
-      notebookId: string;
-      pageNumber: number;
-      svg: string;
-    }
-  | { type: "save-started" }
-  | { type: "save-succeeded" }
-  | { type: "save-failed"; error: string };
-
-type SaveEvent = Extract<
-  WorkspaceEvent,
-  { type: "save-started" | "save-succeeded" | "save-failed" }
->;
-type BootEvent = Extract<
-  WorkspaceEvent,
-  { type: "boot" | "boot-success" | "boot-failed" }
->;
-type ReadyEvent = Exclude<WorkspaceEvent, SaveEvent | BootEvent>;
-
-export interface ReduceResult {
-  state: WorkspaceState;
-  effects: WorkspaceEffect[];
+interface PageMetadataPatch {
+  notebookId: string;
+  pageNumber: number;
+  name?: string | null;
+  favorite?: boolean;
+  updatedAt: string;
 }
 
-const SAVE_STATUS: Record<SaveEvent["type"], SaveStatus> = {
-  "save-started": "saving",
-  "save-succeeded": "idle",
-  "save-failed": "error",
-};
+type OpenPageInput = { notebook: NotebookMeta; pageNumber: number };
+type DeletePageInput = { notebook: NotebookMeta; pageNumber: number };
+type CreateNotebookInput = { title?: string };
 
-const TRANSITION_EVENTS: ReadonlySet<ReadyEvent["type"]> = new Set([
-  "transition-success",
-  "transition-failed",
-  "tool-changed",
-  "notebook-deleted",
-  "snapshot-captured",
-]);
-
-const unchanged = (state: WorkspaceState): ReduceResult => ({
-  state,
-  effects: [],
-});
-
-const changed = (
-  state: ReadyWorkspace,
-  patch: Partial<ReadyWorkspace>,
-  effects: WorkspaceEffect[] = [],
-): ReduceResult => ({
-  state: { ...state, ...patch },
-  effects,
-});
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
 
 function summaryForPage(page: PageDoc): PageSummary {
   return {
@@ -197,10 +65,10 @@ function summaryForPage(page: PageDoc): PageSummary {
 }
 
 function withUpdatedPages(
-  state: ReadyWorkspace,
+  context: WorkspaceContext,
   pages: readonly PageDoc[],
-): Pick<ReadyWorkspace, "pages" | "summaries"> {
-  const nextPages = { ...state.pages };
+): Pick<WorkspaceContext, "pages" | "summaries"> {
+  const nextPages = { ...context.pages };
   for (const page of pages) {
     nextPages[page.pageNumber] = page;
   }
@@ -209,29 +77,23 @@ function withUpdatedPages(
   );
   return {
     pages: nextPages,
-    summaries: state.summaries.map(
+    summaries: context.summaries.map(
       (summary) => byPage.get(summary.pageNumber) ?? summary,
     ),
   };
 }
 
 function updatedNotebook(
-  state: ReadyWorkspace,
+  context: WorkspaceContext,
   notebook: NotebookMeta,
-): Pick<ReadyWorkspace, "notebook" | "notebooks"> {
+): Pick<WorkspaceContext, "notebook" | "notebooks"> {
   return {
-    notebook: state.notebook.id === notebook.id ? notebook : state.notebook,
-    notebooks: state.notebooks.map((row) =>
+    notebook:
+      context.notebook?.id === notebook.id ? notebook : context.notebook,
+    notebooks: context.notebooks.map((row) =>
       row.id === notebook.id ? notebook : row,
     ),
   };
-}
-
-function save(patch: {
-  pages?: PageDoc[];
-  notebooks?: NotebookMeta[];
-}): WorkspaceEffect {
-  return { type: "save-changes", ...patch };
 }
 
 export function resolveTransferTarget(
@@ -249,520 +111,749 @@ export function resolveTransferTarget(
   return null;
 }
 
-function reduceSave(state: WorkspaceState, event: SaveEvent): ReduceResult {
-  if (state.phase !== "ready") {
-    return unchanged(state);
+function applyPageMetadata(
+  page: PageDoc,
+  patch: Pick<PageMetadataPatch, "name" | "favorite" | "updatedAt">,
+): PageDoc {
+  const next: PageDoc = { ...page, updatedAt: patch.updatedAt };
+  if (patch.name !== undefined) {
+    const name = normalizePageName(patch.name);
+    if (name) {
+      next.name = name;
+    } else {
+      delete next.name;
+    }
   }
-  const saveStatus = SAVE_STATUS[event.type];
-  return state.saveStatus === saveStatus
-    ? unchanged(state)
-    : changed(state, { saveStatus });
-}
-
-function reduceBoot(state: WorkspaceState, event: BootEvent): ReduceResult {
-  switch (event.type) {
-    case "boot":
-      return state.phase === "idle" || state.phase === "failed"
-        ? { state: { phase: "booting" }, effects: [{ type: "boot" }] }
-        : unchanged(state);
-    case "boot-failed":
-      return state.phase === "booting"
-        ? { state: { phase: "failed", error: event.error }, effects: [] }
-        : unchanged(state);
-    case "boot-success":
-      if (state.phase !== "booting") {
-        return unchanged(state);
-      }
-      return {
-        state: {
-          phase: "ready",
-          notebooks: event.notebooks,
-          notebook: event.notebook,
-          pages: event.pages,
-          summaries: event.summaries,
-          thumbnails: event.thumbnails,
-          activePageNumber: event.notebook.activePageNumber,
-          tool: event.tool,
-          transferTargetPage: null,
-          saveStatus: "idle",
-          transition: null,
-          revisions: {},
-        },
-        effects: [],
-      };
+  if (patch.favorite !== undefined) {
+    if (patch.favorite) {
+      next.favorite = true;
+    } else {
+      delete next.favorite;
+    }
   }
+  return next;
 }
 
-function reduceReady(
-  state: ReadyWorkspace,
-  event: ReadyEvent,
-  at: string,
-): ReduceResult {
-  switch (event.type) {
-    case "open-notebook-requested": {
-      if (state.notebook.id === event.notebookId) {
-        return unchanged(state);
-      }
-      return changed(
-        state,
-        { transition: { type: "open-notebook", notebookId: event.notebookId } },
-        [{ type: "open-notebook", notebookId: event.notebookId }],
-      );
-    }
-
-    case "open-page-requested": {
-      const pageNumber = clamp(event.pageNumber, 1, state.notebook.pageCount);
-      const spreadIndex = Math.floor((pageNumber - 1) / 2);
-      const notebook: NotebookMeta = {
-        ...state.notebook,
-        spreadIndex,
-        activePageNumber: pageNumber,
-        updatedAt: at,
-      };
-      if (spreadIndex === state.notebook.spreadIndex) {
-        return changed(
-          state,
-          { notebook, activePageNumber: pageNumber, transferTargetPage: null },
-          [save({ notebooks: [notebook] })],
-        );
-      }
-      return changed(state, { transition: { type: "open-page", notebook } }, [
-        { type: "open-page", notebook },
-      ]);
-    }
-
-    case "create-notebook-requested":
-      return changed(
-        state,
-        { transition: { type: "create-notebook", title: event.title } },
-        [{ type: "create-notebook", title: event.title }],
-      );
-
-    case "delete-notebook-requested":
-      if (event.notebookId === state.notebook.id) {
-        return unchanged(state);
-      }
-      return changed(
-        state,
-        {
-          transition: {
-            type: "delete-notebook",
-            notebookId: event.notebookId,
-          },
-        },
-        [{ type: "delete-notebook", notebookId: event.notebookId }],
-      );
-
-    case "delete-page-requested": {
-      if (
-        state.notebook.pageCount <= 1 ||
-        event.pageNumber < 1 ||
-        event.pageNumber > state.notebook.pageCount
-      ) {
-        return unchanged(state);
-      }
-      const pageCount = state.notebook.pageCount - 1;
-      let activePageNumber = state.notebook.activePageNumber;
-      if (activePageNumber > event.pageNumber) {
-        activePageNumber -= 1;
-      } else if (activePageNumber === event.pageNumber) {
-        activePageNumber = Math.min(event.pageNumber, pageCount);
-      }
-      activePageNumber = clamp(activePageNumber, 1, pageCount);
-      const notebook: NotebookMeta = {
-        ...state.notebook,
-        pageCount,
-        activePageNumber,
-        spreadIndex: Math.floor((activePageNumber - 1) / 2),
-        updatedAt: at,
-      };
-      const transition: WorkspaceTransition = {
-        type: "delete-page",
-        notebook,
-        pageNumber: event.pageNumber,
-      };
-      return changed(state, { transition }, [
-        {
-          type: "delete-page",
-          notebook,
-          pageNumber: event.pageNumber,
-        },
-      ]);
-    }
-
-    case "transition-success": {
-      if (!state.transition) {
-        return unchanged(state);
-      }
-      const notebooks =
-        event.mode === "create-notebook"
-          ? [
-              event.notebook,
-              ...state.notebooks.filter(
-                (notebook) => notebook.id !== event.notebook.id,
-              ),
-            ]
-          : state.notebooks.map((notebook) =>
-              notebook.id === event.notebook.id ? event.notebook : notebook,
-            );
-      const shouldSave =
-        event.mode === "create-notebook" ||
-        (event.mode === "open-page" && state.transition.type === "open-page");
-      const revisions =
-        event.mode === "delete-page"
-          ? Object.fromEntries(
-              Object.keys(event.pages).map((pageNumber) => [
-                Number(pageNumber),
-                (state.revisions[Number(pageNumber)] ?? 0) + 1,
-              ]),
-            )
-          : {};
-      return changed(
-        state,
-        {
-          notebooks,
-          notebook: event.notebook,
-          pages: event.pages,
-          summaries: event.summaries ?? state.summaries,
-          thumbnails: event.thumbnails ?? state.thumbnails,
-          activePageNumber: event.notebook.activePageNumber,
-          transferTargetPage: null,
-          transition: null,
-          revisions,
-        },
-        shouldSave ? [save({ notebooks: [event.notebook] })] : [],
-      );
-    }
-
-    case "transition-failed":
-      return state.transition
-        ? changed(state, { transition: null })
-        : unchanged(state);
-
-    case "rename-notebook": {
-      const target = state.notebooks.find(
-        (notebook) => notebook.id === event.notebookId,
-      );
-      if (!target) {
-        return unchanged(state);
-      }
-      const title = normalizeNotebookTitle(event.title);
-      if (title === target.title) {
-        return unchanged(state);
-      }
-      const notebook = { ...target, title, updatedAt: at };
-      return changed(state, updatedNotebook(state, notebook), [
-        save({ notebooks: [notebook] }),
-      ]);
-    }
-
-    case "tool-changed":
-      return state.tool === event.tool
-        ? unchanged(state)
-        : changed(state, { tool: event.tool }, [
-            { type: "persist-tool", tool: event.tool },
-          ]);
-
-    case "activate-page": {
-      const current = state.pages[event.pageNumber];
-      if (!current || state.activePageNumber === event.pageNumber) {
-        return unchanged(state);
-      }
-      const notebook = {
-        ...state.notebook,
-        activePageNumber: event.pageNumber,
-        updatedAt: at,
-      };
-      return changed(state, { notebook, activePageNumber: event.pageNumber }, [
-        save({ notebooks: [notebook] }),
-      ]);
-    }
-
-    case "commit-page": {
-      const current = state.pages[event.pageNumber];
-      if (!current) {
-        return unchanged(state);
-      }
-      const page: PageDoc = {
-        ...current,
-        elements: event.elements,
-        updatedAt: at,
-      };
-      return changed(state, withUpdatedPages(state, [page]), [
-        save({ pages: [page] }),
-      ]);
-    }
-
-    case "rename-page": {
-      const loaded = state.pages[event.pageNumber];
-      const summary = state.summaries.find(
-        (row) => row.pageNumber === event.pageNumber,
-      );
-      if (!loaded && !summary) {
-        return unchanged(state);
-      }
-      const name = normalizePageName(event.name);
-      if (name === normalizePageName(loaded?.name ?? summary?.name)) {
-        return unchanged(state);
-      }
-      if (loaded) {
-        const page: PageDoc = { ...loaded, updatedAt: at };
-        if (name) {
-          page.name = name;
-        } else {
-          delete page.name;
-        }
-        return changed(state, withUpdatedPages(state, [page]), [
-          save({ pages: [page] }),
-        ]);
-      }
-      const summaries = state.summaries.map((row) =>
-        row.pageNumber === event.pageNumber
-          ? { ...row, name, updatedAt: at }
-          : row,
-      );
-      return changed(state, { summaries }, [
-        {
-          type: "patch-page-metadata",
-          notebookId: state.notebook.id,
-          pageNumber: event.pageNumber,
-          name: name ?? null,
-          updatedAt: at,
-        },
-      ]);
-    }
-
-    case "toggle-favorite": {
-      if (event.notebookId !== state.notebook.id) {
-        return unchanged(state);
-      }
-      const summary = state.summaries.find(
-        (row) => row.pageNumber === event.pageNumber,
-      );
-      if (!summary || summary.favorite === event.favorite) {
-        return unchanged(state);
-      }
-      const loaded = state.pages[event.pageNumber];
-      if (loaded) {
-        const page: PageDoc = { ...loaded, updatedAt: at };
-        if (event.favorite) {
-          page.favorite = true;
-        } else {
-          delete page.favorite;
-        }
-        return changed(state, withUpdatedPages(state, [page]), [
-          save({ pages: [page] }),
-        ]);
-      }
-      const summaries = state.summaries.map((row) =>
-        row.pageNumber === event.pageNumber
-          ? { ...row, favorite: event.favorite, updatedAt: at }
-          : row,
-      );
-      return changed(state, { summaries }, [
-        {
-          type: "patch-page-metadata",
-          notebookId: event.notebookId,
-          pageNumber: event.pageNumber,
-          favorite: event.favorite,
-          updatedAt: at,
-        },
-      ]);
-    }
-
-    case "transfer-hover": {
-      const target = event.direction
-        ? resolveTransferTarget(
-            state.notebook,
-            event.sourcePageNumber,
-            event.direction,
-          )
-        : null;
-      return state.transferTargetPage === target
-        ? unchanged(state)
-        : changed(state, { transferTargetPage: target });
-    }
-
-    case "transfer-requested": {
-      const targetPageNumber = resolveTransferTarget(
-        state.notebook,
-        event.sourcePageNumber,
-        event.direction,
-      );
-      const sourcePage = state.pages[event.sourcePageNumber];
-      const targetPage =
-        targetPageNumber === null ? undefined : state.pages[targetPageNumber];
-      if (
-        targetPageNumber === null ||
-        !sourcePage ||
-        !targetPage ||
-        event.elements.length === 0
-      ) {
-        return unchanged(state);
-      }
-      const transferred = cloneElements(event.elements);
-      const deltaX =
-        event.direction === "right"
-          ? -state.notebook.pageSize.width
-          : state.notebook.pageSize.width;
-      for (const element of transferred) {
-        element.x += deltaX;
-      }
-      clampElementsToPage(transferred, state.notebook.pageSize);
-      const ids = new Set(transferred.map((element) => element.id));
-      const nextSource: PageDoc = {
-        ...sourcePage,
-        elements: sourcePage.elements.filter((element) => !ids.has(element.id)),
-        updatedAt: at,
-      };
-      const nextTarget: PageDoc = {
-        ...targetPage,
-        elements: mergeTransferredElements(targetPage.elements, transferred),
-        updatedAt: at,
-      };
-      const notebook = {
-        ...state.notebook,
-        activePageNumber: targetPageNumber,
-        updatedAt: at,
-      };
-      return changed(
-        state,
-        {
-          ...withUpdatedPages(state, [nextSource, nextTarget]),
-          notebook,
-          activePageNumber: targetPageNumber,
-          transferTargetPage: null,
-          revisions: {
-            ...state.revisions,
-            [targetPageNumber]: (state.revisions[targetPageNumber] ?? 0) + 1,
-          },
-        },
-        [
-          save({
-            pages: [nextSource, nextTarget],
-            notebooks: [notebook],
-          }),
-        ],
-      );
-    }
-
-    case "restore-pages": {
-      const restored: PageDoc[] = [];
-      for (const [key, next] of Object.entries(event.pages)) {
-        const pageNumber = Number(key);
-        const current = state.pages[pageNumber];
-        if (!current) {
-          continue;
-        }
-        restored.push({
-          ...current,
-          elements: cloneElements(next.elements),
-          updatedAt: at,
-        });
-      }
-      const notebook = {
-        ...state.notebook,
-        activePageNumber: event.activePageNumber,
-        updatedAt: at,
-      };
-      const revisions = { ...state.revisions };
-      for (const page of restored) {
-        revisions[page.pageNumber] = (revisions[page.pageNumber] ?? 0) + 1;
-      }
-      return changed(
-        state,
-        {
-          ...withUpdatedPages(state, restored),
-          notebook,
-          activePageNumber: event.activePageNumber,
-          transferTargetPage: null,
-          revisions,
-        },
-        [
-          save({
-            pages: restored,
-            notebooks: [notebook],
-          }),
-        ],
-      );
-    }
-
-    case "notebook-deleted": {
-      const deleting =
-        state.transition?.type === "delete-notebook" &&
-        state.transition.notebookId === event.notebookId;
-      return changed(state, {
-        notebooks: state.notebooks.filter(
-          (notebook) => notebook.id !== event.notebookId,
-        ),
-        transition: deleting ? null : state.transition,
-      });
-    }
-
-    case "snapshot-captured":
-      return state.notebook.id === event.notebookId
-        ? changed(state, {
-            thumbnails: {
-              ...state.thumbnails,
-              [event.pageNumber]: event.svg,
-            },
-          })
-        : unchanged(state);
-  }
+export function selectVisiblePages(context: WorkspaceContext): number[] {
+  return context.notebook ? spreadPageNumbers(context.notebook) : [];
 }
 
-export function reduce(
-  state: WorkspaceState,
-  event: WorkspaceEvent,
-  at = new Date().toISOString(),
-): ReduceResult {
-  if (
-    event.type === "save-started" ||
-    event.type === "save-succeeded" ||
-    event.type === "save-failed"
-  ) {
-    return reduceSave(state, event);
-  }
-  if (
-    event.type === "boot" ||
-    event.type === "boot-success" ||
-    event.type === "boot-failed"
-  ) {
-    return reduceBoot(state, event);
-  }
-  if (state.phase !== "ready") {
-    return unchanged(state);
-  }
-  if (state.transition && !TRANSITION_EVENTS.has(event.type)) {
-    return unchanged(state);
-  }
-  return reduceReady(state, event, at);
+export function selectCurrentNotebookId(
+  context: WorkspaceContext,
+): string | null {
+  return context.notebook?.id ?? null;
 }
 
-export function selectCurrentNotebookId(state: WorkspaceState): string | null {
-  return state.phase === "ready" ? state.notebook.id : null;
+export function selectIsSaving(context: WorkspaceContext): boolean {
+  return context.saveStatus === "saving";
 }
 
-export function selectVisiblePages(state: WorkspaceState): number[] {
-  return state.phase === "ready" ? spreadPageNumbers(state.notebook) : [];
+export function selectHasSaveError(context: WorkspaceContext): boolean {
+  return context.saveStatus === "error";
 }
 
-export function selectIsSaving(state: WorkspaceState): boolean {
-  return state.phase === "ready" && state.saveStatus === "saving";
-}
-
-export function selectHasSaveError(state: WorkspaceState): boolean {
-  return state.phase === "ready" && state.saveStatus === "error";
-}
-
-export function selectHasNext(state: WorkspaceState): boolean {
-  if (state.phase !== "ready") {
+export function selectHasNext(context: WorkspaceContext): boolean {
+  if (!context.notebook) {
     return false;
   }
-  const lastSpread = Math.max(0, Math.ceil(state.notebook.pageCount / 2) - 1);
-  return state.notebook.spreadIndex < lastSpread;
+  const lastSpread = Math.max(0, Math.ceil(context.notebook.pageCount / 2) - 1);
+  return context.notebook.spreadIndex < lastSpread;
 }
 
-export function selectHasPrevious(state: WorkspaceState): boolean {
-  return state.phase === "ready" && state.notebook.spreadIndex > 0;
+export function selectHasPrevious(context: WorkspaceContext): boolean {
+  return Boolean(context.notebook && context.notebook.spreadIndex > 0);
+}
+
+export function createWorkspaceMachine({
+  database,
+  persistence,
+  onStructureChange,
+  notify,
+}: MachineDeps) {
+  const initialTool =
+    typeof window === "undefined"
+      ? APP_DEFAULTS.defaultTool
+      : loadPersistedTool(window.localStorage);
+
+  const loadNotebookData = async (notebook: NotebookMeta) => {
+    const [pages, summaries, thumbnails] = await Promise.all([
+      database.loadSpread(notebook),
+      database.loadPageSummaries(notebook),
+      database.loadSnapshots(notebook.id, notebook.pageCount),
+    ]);
+    return { pages, summaries, thumbnails };
+  };
+
+  const flushSaves = async () => {
+    if (!(await persistence.flush())) {
+      throw new Error("Could not save pending changes.");
+    }
+  };
+
+  const persistPageMetadata = async (patch: PageMetadataPatch) => {
+    try {
+      const page =
+        (await database.loadPage(patch.notebookId, patch.pageNumber)) ??
+        createPageDoc(patch.notebookId, patch.pageNumber);
+      persistence.enqueue({ pages: [applyPageMetadata(page, patch)] });
+    } catch (error) {
+      notify(errorMessage(error, "Could not save page details."));
+    }
+  };
+
+  return setup({
+    types: {
+      context: {} as WorkspaceContext,
+      events: {} as WorkspaceEvent,
+    },
+    actors: {
+      boot: fromPromise(async () => {
+        const existing = await database.listNotebooks();
+        const notebook = existing[0] ?? createNotebookMeta();
+        if (!existing[0]) {
+          await database.createNotebookRecord(notebook);
+        }
+        return {
+          notebooks: existing.length > 0 ? existing : [notebook],
+          notebook,
+          ...(await loadNotebookData(notebook)),
+        };
+      }),
+      openNotebook: fromPromise(async ({ input }: { input: string }) => {
+        await flushSaves();
+        const notebook = await database.getNotebook(input);
+        if (!notebook) {
+          throw new Error(`Notebook not found: ${input}`);
+        }
+        return {
+          notebook,
+          ...(await loadNotebookData(notebook)),
+        };
+      }),
+      openPage: fromPromise(async ({ input }: { input: OpenPageInput }) => {
+        await flushSaves();
+        const pageNumber = clamp(input.pageNumber, 1, input.notebook.pageCount);
+        const notebook: NotebookMeta = {
+          ...input.notebook,
+          spreadIndex: Math.floor((pageNumber - 1) / 2),
+          activePageNumber: pageNumber,
+          updatedAt: nowIso(),
+        };
+        const pages = await database.loadSpread(notebook);
+        persistence.enqueue({ notebooks: [notebook] });
+        return { notebook, pages, activePageNumber: pageNumber };
+      }),
+      createNotebook: fromPromise(
+        async ({ input }: { input: CreateNotebookInput }) => {
+          await flushSaves();
+          const notebook = createNotebookMeta({
+            id: makeId(),
+            title: normalizeNotebookTitle(input.title ?? ""),
+          });
+          await database.createNotebookRecord(notebook);
+          return {
+            notebook,
+            ...(await loadNotebookData(notebook)),
+          };
+        },
+      ),
+      deleteNotebook: fromPromise(async ({ input }: { input: string }) => {
+        await flushSaves();
+        await database.deleteNotebook(input);
+        return input;
+      }),
+      deletePage: fromPromise(async ({ input }: { input: DeletePageInput }) => {
+        await flushSaves();
+        const pageCount = input.notebook.pageCount - 1;
+        let activePageNumber = input.notebook.activePageNumber;
+        if (activePageNumber > input.pageNumber) {
+          activePageNumber -= 1;
+        } else if (activePageNumber === input.pageNumber) {
+          activePageNumber = Math.min(input.pageNumber, pageCount);
+        }
+        activePageNumber = clamp(activePageNumber, 1, pageCount);
+        const notebook: NotebookMeta = {
+          ...input.notebook,
+          pageCount,
+          activePageNumber,
+          spreadIndex: Math.floor((activePageNumber - 1) / 2),
+          updatedAt: nowIso(),
+        };
+        await database.deletePage(
+          input.notebook.id,
+          input.pageNumber,
+          notebook,
+        );
+        return {
+          notebook,
+          ...(await loadNotebookData(notebook)),
+        };
+      }),
+    },
+    guards: {
+      differentNotebook: ({ context, event }) =>
+        context.notebook?.id !==
+        (event as Extract<WorkspaceEvent, { type: "OPEN_NOTEBOOK" }>)
+          .notebookId,
+      sameSpread: ({ context, event }) => {
+        if (!context.notebook) {
+          return false;
+        }
+        const pageNumber = clamp(
+          (event as Extract<WorkspaceEvent, { type: "OPEN_PAGE" }>).pageNumber,
+          1,
+          context.notebook.pageCount,
+        );
+        return (
+          Math.floor((pageNumber - 1) / 2) === context.notebook.spreadIndex
+        );
+      },
+      canDeleteNotebook: ({ context, event }) =>
+        context.notebook?.id !==
+        (event as Extract<WorkspaceEvent, { type: "DELETE_NOTEBOOK" }>)
+          .notebookId,
+      canDeletePage: ({ context, event }) =>
+        Boolean(
+          context.notebook &&
+            context.notebook.pageCount > 1 &&
+            (event as Extract<WorkspaceEvent, { type: "DELETE_PAGE" }>)
+              .pageNumber >= 1 &&
+            (event as Extract<WorkspaceEvent, { type: "DELETE_PAGE" }>)
+              .pageNumber <= context.notebook.pageCount,
+        ),
+    },
+    actions: {
+      notifyError: ({ event }) => {
+        const error = (event as { error?: unknown }).error;
+        notify(errorMessage(error, "Workspace operation failed."));
+      },
+      clearStructureState: () => {
+        onStructureChange();
+      },
+      setSaveStatus: assign({
+        saveStatus: ({ event }) =>
+          event.type === "SAVE_STATUS" ? event.status : "idle",
+      }),
+    },
+  }).createMachine({
+    id: "workspace",
+    initial: "idle",
+    context: {
+      notebooks: [],
+      notebook: null,
+      pages: {},
+      summaries: [],
+      thumbnails: {},
+      activePageNumber: 1,
+      tool: initialTool,
+      transferTargetPage: null,
+      saveStatus: "idle",
+      revisions: {},
+    },
+    states: {
+      idle: {
+        on: {
+          BOOT: "booting",
+        },
+      },
+      booting: {
+        invoke: {
+          src: "boot",
+          onDone: {
+            target: "ready",
+            actions: assign(({ event }) => ({
+              notebooks: event.output.notebooks,
+              notebook: event.output.notebook,
+              pages: event.output.pages,
+              summaries: event.output.summaries,
+              thumbnails: event.output.thumbnails,
+              activePageNumber: event.output.notebook.activePageNumber,
+              saveStatus: "idle",
+              transferTargetPage: null,
+              revisions: {},
+            })),
+          },
+          onError: "failed",
+        },
+      },
+      failed: {
+        on: {
+          BOOT: "booting",
+        },
+      },
+      ready: {
+        initial: "idle",
+        on: {
+          SAVE_STATUS: {
+            actions: "setSaveStatus",
+          },
+        },
+        states: {
+          idle: {
+            on: {
+              OPEN_NOTEBOOK: {
+                guard: "differentNotebook",
+                target: "openingNotebook",
+              },
+              OPEN_PAGE: [
+                {
+                  guard: "sameSpread",
+                  actions: assign(({ context, event }) => {
+                    const current = context.notebook;
+                    if (!current) {
+                      return {};
+                    }
+                    const pageNumber = clamp(
+                      event.pageNumber,
+                      1,
+                      current.pageCount,
+                    );
+                    const notebook = {
+                      ...current,
+                      activePageNumber: pageNumber,
+                      updatedAt: nowIso(),
+                    };
+                    persistence.enqueue({ notebooks: [notebook] });
+                    onStructureChange();
+                    return {
+                      notebook,
+                      activePageNumber: pageNumber,
+                      transferTargetPage: null,
+                    };
+                  }),
+                },
+                {
+                  target: "openingPage",
+                },
+              ],
+              CREATE_NOTEBOOK: "creatingNotebook",
+              DELETE_NOTEBOOK: {
+                guard: "canDeleteNotebook",
+                target: "deletingNotebook",
+              },
+              DELETE_PAGE: {
+                guard: "canDeletePage",
+                target: "deletingPage",
+              },
+              RENAME_NOTEBOOK: {
+                actions: assign(({ context, event }) => {
+                  const target = context.notebooks.find(
+                    (notebook) => notebook.id === event.notebookId,
+                  );
+                  if (!target) {
+                    return {};
+                  }
+                  const title = normalizeNotebookTitle(event.title);
+                  if (title === target.title) {
+                    return {};
+                  }
+                  const notebook = { ...target, title, updatedAt: nowIso() };
+                  persistence.enqueue({ notebooks: [notebook] });
+                  return updatedNotebook(context, notebook);
+                }),
+              },
+              TOOL_CHANGED: {
+                actions: assign(({ context, event }) => {
+                  if (context.tool === event.tool) {
+                    return {};
+                  }
+                  if (typeof window !== "undefined") {
+                    savePersistedTool(window.localStorage, event.tool);
+                  }
+                  return { tool: event.tool };
+                }),
+              },
+              ACTIVATE_PAGE: {
+                actions: assign(({ context, event }) => {
+                  const current = context.notebook;
+                  if (
+                    !current ||
+                    !context.pages[event.pageNumber] ||
+                    context.activePageNumber === event.pageNumber
+                  ) {
+                    return {};
+                  }
+                  const notebook = {
+                    ...current,
+                    activePageNumber: event.pageNumber,
+                    updatedAt: nowIso(),
+                  };
+                  persistence.enqueue({ notebooks: [notebook] });
+                  return {
+                    notebook,
+                    activePageNumber: event.pageNumber,
+                  };
+                }),
+              },
+              COMMIT_PAGE: {
+                actions: assign(({ context, event }) => {
+                  const current = context.pages[event.pageNumber];
+                  if (!current) {
+                    return {};
+                  }
+                  const page: PageDoc = {
+                    ...current,
+                    elements: event.elements,
+                    updatedAt: nowIso(),
+                  };
+                  persistence.enqueue({ pages: [page] });
+                  return withUpdatedPages(context, [page]);
+                }),
+              },
+              RENAME_PAGE: {
+                actions: assign(({ context, event }) => {
+                  const loaded = context.pages[event.pageNumber];
+                  if (!loaded) {
+                    return {};
+                  }
+                  const name = normalizePageName(event.name);
+                  if (name === normalizePageName(loaded.name)) {
+                    return {};
+                  }
+                  const page: PageDoc = {
+                    ...loaded,
+                    updatedAt: nowIso(),
+                  };
+                  if (name) {
+                    page.name = name;
+                  } else {
+                    delete page.name;
+                  }
+                  persistence.enqueue({ pages: [page] });
+                  return withUpdatedPages(context, [page]);
+                }),
+              },
+              TOGGLE_FAVORITE: {
+                actions: assign(({ context, event }) => {
+                  if (event.notebookId !== context.notebook?.id) {
+                    return {};
+                  }
+                  const summary = context.summaries.find(
+                    (row) => row.pageNumber === event.pageNumber,
+                  );
+                  if (!summary || summary.favorite === event.favorite) {
+                    return {};
+                  }
+                  const updatedAt = nowIso();
+                  const loaded = context.pages[event.pageNumber];
+                  if (loaded) {
+                    const page: PageDoc = { ...loaded, updatedAt };
+                    if (event.favorite) {
+                      page.favorite = true;
+                    } else {
+                      delete page.favorite;
+                    }
+                    persistence.enqueue({ pages: [page] });
+                    return withUpdatedPages(context, [page]);
+                  }
+                  void persistPageMetadata({
+                    notebookId: event.notebookId,
+                    pageNumber: event.pageNumber,
+                    favorite: event.favorite,
+                    updatedAt,
+                  });
+                  return {
+                    summaries: context.summaries.map((row) =>
+                      row.pageNumber === event.pageNumber
+                        ? {
+                            ...row,
+                            favorite: event.favorite,
+                            updatedAt,
+                          }
+                        : row,
+                    ),
+                  };
+                }),
+              },
+              TRANSFER_HOVER: {
+                actions: assign(({ context, event }) => {
+                  const current = context.notebook;
+                  const target =
+                    current && event.direction
+                      ? resolveTransferTarget(
+                          current,
+                          event.sourcePageNumber,
+                          event.direction,
+                        )
+                      : null;
+                  if (context.transferTargetPage === target) {
+                    return {};
+                  }
+                  return { transferTargetPage: target };
+                }),
+              },
+              TRANSFER: {
+                actions: assign(({ context, event }) => {
+                  const current = context.notebook;
+                  if (!current || event.elements.length === 0) {
+                    return {};
+                  }
+                  const targetPageNumber = resolveTransferTarget(
+                    current,
+                    event.sourcePageNumber,
+                    event.direction,
+                  );
+                  const sourcePage = context.pages[event.sourcePageNumber];
+                  const targetPage =
+                    targetPageNumber === null
+                      ? undefined
+                      : context.pages[targetPageNumber];
+                  if (targetPageNumber === null || !sourcePage || !targetPage) {
+                    return {};
+                  }
+                  const transferred = cloneElements(event.elements);
+                  const deltaX =
+                    event.direction === "right"
+                      ? -current.pageSize.width
+                      : current.pageSize.width;
+                  for (const element of transferred) {
+                    element.x += deltaX;
+                  }
+                  clampElementsToPage(transferred, current.pageSize);
+                  const ids = new Set(transferred.map((element) => element.id));
+                  const updatedAt = nowIso();
+                  const nextSource: PageDoc = {
+                    ...sourcePage,
+                    elements: sourcePage.elements.filter(
+                      (element) => !ids.has(element.id),
+                    ),
+                    updatedAt,
+                  };
+                  const nextTarget: PageDoc = {
+                    ...targetPage,
+                    elements: mergeTransferredElements(
+                      targetPage.elements,
+                      transferred,
+                    ),
+                    updatedAt,
+                  };
+                  const notebook = {
+                    ...current,
+                    activePageNumber: targetPageNumber,
+                    updatedAt,
+                  };
+                  persistence.enqueue({
+                    pages: [nextSource, nextTarget],
+                    notebooks: [notebook],
+                  });
+                  return {
+                    ...withUpdatedPages(context, [nextSource, nextTarget]),
+                    notebook,
+                    activePageNumber: targetPageNumber,
+                    transferTargetPage: null,
+                    revisions: {
+                      ...context.revisions,
+                      [targetPageNumber]:
+                        (context.revisions[targetPageNumber] ?? 0) + 1,
+                    },
+                  };
+                }),
+              },
+              RESTORE_PAGES: {
+                actions: assign(({ context, event }) => {
+                  const current = context.notebook;
+                  if (!current) {
+                    return {};
+                  }
+                  const at = nowIso();
+                  const restored: PageDoc[] = [];
+                  for (const [key, next] of Object.entries(event.pages)) {
+                    const pageNumber = Number(key);
+                    const page = context.pages[pageNumber];
+                    if (!page) {
+                      continue;
+                    }
+                    restored.push({
+                      ...page,
+                      elements: cloneElements(next.elements),
+                      updatedAt: at,
+                    });
+                  }
+                  const notebook = {
+                    ...current,
+                    activePageNumber: event.activePageNumber,
+                    updatedAt: at,
+                  };
+                  const revisions = { ...context.revisions };
+                  for (const page of restored) {
+                    revisions[page.pageNumber] =
+                      (revisions[page.pageNumber] ?? 0) + 1;
+                  }
+                  persistence.enqueue({
+                    pages: restored,
+                    notebooks: [notebook],
+                  });
+                  return {
+                    ...withUpdatedPages(context, restored),
+                    notebook,
+                    activePageNumber: event.activePageNumber,
+                    transferTargetPage: null,
+                    revisions,
+                  };
+                }),
+              },
+              SNAPSHOT_CAPTURED: {
+                actions: assign(({ context, event }) => {
+                  if (context.notebook?.id !== event.notebookId) {
+                    return {};
+                  }
+                  return {
+                    thumbnails: {
+                      ...context.thumbnails,
+                      [event.pageNumber]: event.svg,
+                    },
+                  };
+                }),
+              },
+            },
+          },
+          openingNotebook: {
+            invoke: {
+              src: "openNotebook",
+              input: ({ event }) =>
+                (event as Extract<WorkspaceEvent, { type: "OPEN_NOTEBOOK" }>)
+                  .notebookId,
+              onDone: {
+                target: "idle",
+                actions: [
+                  assign(({ event }) => ({
+                    notebook: event.output.notebook,
+                    pages: event.output.pages,
+                    summaries: event.output.summaries,
+                    thumbnails: event.output.thumbnails,
+                    activePageNumber: event.output.notebook.activePageNumber,
+                    transferTargetPage: null,
+                    revisions: {},
+                  })),
+                  "clearStructureState",
+                ],
+              },
+              onError: {
+                target: "idle",
+                actions: "notifyError",
+              },
+            },
+          },
+          openingPage: {
+            invoke: {
+              src: "openPage",
+              input: ({ context, event }) => ({
+                notebook: context.notebook as NotebookMeta,
+                pageNumber: (
+                  event as Extract<WorkspaceEvent, { type: "OPEN_PAGE" }>
+                ).pageNumber,
+              }),
+              onDone: {
+                target: "idle",
+                actions: [
+                  assign(({ context, event }) => ({
+                    ...updatedNotebook(context, event.output.notebook),
+                    pages: event.output.pages,
+                    activePageNumber: event.output.activePageNumber,
+                    transferTargetPage: null,
+                    revisions: {},
+                  })),
+                  "clearStructureState",
+                ],
+              },
+              onError: {
+                target: "idle",
+                actions: "notifyError",
+              },
+            },
+          },
+          creatingNotebook: {
+            invoke: {
+              src: "createNotebook",
+              input: ({ event }) => ({
+                title: (
+                  event as Extract<WorkspaceEvent, { type: "CREATE_NOTEBOOK" }>
+                ).title,
+              }),
+              onDone: {
+                target: "idle",
+                actions: [
+                  assign(({ context, event }) => ({
+                    notebooks: [
+                      event.output.notebook,
+                      ...context.notebooks.filter(
+                        (notebook) => notebook.id !== event.output.notebook.id,
+                      ),
+                    ],
+                    notebook: event.output.notebook,
+                    pages: event.output.pages,
+                    summaries: event.output.summaries,
+                    thumbnails: event.output.thumbnails,
+                    activePageNumber: event.output.notebook.activePageNumber,
+                    transferTargetPage: null,
+                    revisions: {},
+                  })),
+                  "clearStructureState",
+                ],
+              },
+              onError: {
+                target: "idle",
+                actions: "notifyError",
+              },
+            },
+          },
+          deletingNotebook: {
+            invoke: {
+              src: "deleteNotebook",
+              input: ({ event }) =>
+                (event as Extract<WorkspaceEvent, { type: "DELETE_NOTEBOOK" }>)
+                  .notebookId,
+              onDone: {
+                target: "idle",
+                actions: assign(({ context, event }) => ({
+                  notebooks: context.notebooks.filter(
+                    (notebook) => notebook.id !== event.output,
+                  ),
+                })),
+              },
+              onError: {
+                target: "idle",
+                actions: "notifyError",
+              },
+            },
+          },
+          deletingPage: {
+            invoke: {
+              src: "deletePage",
+              input: ({ context, event }) => ({
+                notebook: context.notebook as NotebookMeta,
+                pageNumber: (
+                  event as Extract<WorkspaceEvent, { type: "DELETE_PAGE" }>
+                ).pageNumber,
+              }),
+              onDone: {
+                target: "idle",
+                actions: [
+                  assign(({ context, event }) => ({
+                    ...updatedNotebook(context, event.output.notebook),
+                    pages: event.output.pages,
+                    summaries: event.output.summaries,
+                    thumbnails: event.output.thumbnails,
+                    activePageNumber: event.output.notebook.activePageNumber,
+                    transferTargetPage: null,
+                    revisions: Object.fromEntries(
+                      Object.keys(event.output.pages).map((pageNumber) => [
+                        Number(pageNumber),
+                        (context.revisions[Number(pageNumber)] ?? 0) + 1,
+                      ]),
+                    ),
+                  })),
+                  "clearStructureState",
+                ],
+              },
+              onError: {
+                target: "idle",
+                actions: "notifyError",
+              },
+            },
+          },
+        },
+      },
+    },
+  });
 }

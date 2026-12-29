@@ -12,22 +12,7 @@ import type {
   PageSnapshot,
   SceneElement,
 } from "@/whiteboard/types";
-import {
-  deleteNotebook,
-  deletePage,
-  deleteWhiteboardDatabase,
-  getAsset,
-  getNotebook,
-  listNotebooks,
-  loadPage,
-  loadPageSummaries,
-  loadSnapshots,
-  loadSpread,
-  saveAsset,
-  saveSnapshot,
-  saveWorkspaceChanges,
-  WHITEBOARD_DB_NAME,
-} from "@/workspace/db";
+import { WHITEBOARD_DB_NAME, workspaceDb } from "@/workspace/db";
 
 const V2_STORES = ["meta", "pages", "assets", "snapshots"] as const;
 
@@ -101,7 +86,7 @@ async function inspectV3(): Promise<{
 
 describe("workspace database", () => {
   beforeEach(async () => {
-    await deleteWhiteboardDatabase();
+    await workspaceDb.deleteDatabase();
   });
 
   it("migrates v2 notebooks, meaningful pages, snapshots, and owned assets", async () => {
@@ -169,7 +154,7 @@ describe("workspace database", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
     });
 
-    const notebooks = await listNotebooks();
+    const notebooks = await workspaceDb.listNotebooks();
     expect(notebooks.map((notebook) => notebook.id)).toEqual([
       "kept-book",
       "legacy-book",
@@ -178,15 +163,15 @@ describe("workspace database", () => {
       true,
     );
 
-    const migratedLegacy = await getNotebook("legacy-book");
+    const migratedLegacy = await workspaceDb.getNotebook("legacy-book");
     expect(migratedLegacy?.title).toBe("Legacy");
 
-    const page1 = await loadPage("legacy-book", 1);
+    const page1 = await workspaceDb.loadPage("legacy-book", 1);
     expect(page1?.name).toBe("Cover");
     expect(page1?.elements).toHaveLength(2);
-    expect(await loadPage("legacy-book", 2)).toBeNull();
+    expect(await workspaceDb.loadPage("legacy-book", 2)).toBeNull();
 
-    const summaries = await loadPageSummaries(
+    const summaries = await workspaceDb.loadPageSummaries(
       migratedLegacy as NonNullable<typeof migratedLegacy>,
     );
     expect(summaries).toHaveLength(3);
@@ -205,14 +190,14 @@ describe("workspace database", () => {
       favorite: true,
     });
 
-    expect(await loadSnapshots("legacy-book", 3)).toEqual({
+    expect(await workspaceDb.loadSnapshots("legacy-book", 3)).toEqual({
       1: "<svg />",
     });
-    expect(await getAsset("legacy-book", "shared")).not.toBeNull();
-    expect(await getAsset("kept-book", "shared")).not.toBeNull();
-    expect(await getAsset("kept-book", "exclusive")).not.toBeNull();
-    expect(await getAsset("legacy-book", "exclusive")).toBeNull();
-    expect(await getAsset("legacy-book", "orphan")).toBeNull();
+    expect(await workspaceDb.getAsset("legacy-book", "shared")).not.toBeNull();
+    expect(await workspaceDb.getAsset("kept-book", "shared")).not.toBeNull();
+    expect(await workspaceDb.getAsset("kept-book", "exclusive")).not.toBeNull();
+    expect(await workspaceDb.getAsset("legacy-book", "exclusive")).toBeNull();
+    expect(await workspaceDb.getAsset("legacy-book", "orphan")).toBeNull();
 
     const info = await inspectV3();
     expect(info.version).toBe(3);
@@ -229,14 +214,14 @@ describe("workspace database", () => {
       id: "virtual",
       pageCount: 4,
     });
-    await saveWorkspaceChanges({ notebooks: [notebook] });
+    await workspaceDb.saveWorkspaceChanges({ notebooks: [notebook] });
 
-    const spread = await loadSpread(notebook);
+    const spread = await workspaceDb.loadSpread(notebook);
     expect(spread[1].elements).toHaveLength(0);
     expect(spread[2].elements).toHaveLength(0);
-    expect(await loadPage("virtual", 1)).toBeNull();
+    expect(await workspaceDb.loadPage("virtual", 1)).toBeNull();
 
-    const summaries = await loadPageSummaries(notebook);
+    const summaries = await workspaceDb.loadPageSummaries(notebook);
     expect(summaries).toHaveLength(4);
     expect(summaries.every((row) => row.updatedAt === "")).toBe(true);
   });
@@ -266,14 +251,22 @@ describe("workspace database", () => {
       svg: '<svg data-page="3" />',
     };
 
-    await saveWorkspaceChanges({
+    await workspaceDb.saveWorkspaceChanges({
       notebooks: [notebook],
       pages: [page1, page2, page3],
     });
-    await saveAsset("page-delete-book", "exclusive", new Blob(["one"]));
-    await saveAsset("page-delete-book", "shared", new Blob(["shared"]));
-    await saveSnapshot(snapshot2);
-    await saveSnapshot(snapshot3);
+    await workspaceDb.saveAsset(
+      "page-delete-book",
+      "exclusive",
+      new Blob(["one"]),
+    );
+    await workspaceDb.saveAsset(
+      "page-delete-book",
+      "shared",
+      new Blob(["shared"]),
+    );
+    await workspaceDb.saveSnapshot(snapshot2);
+    await workspaceDb.saveSnapshot(snapshot3);
 
     const updated = {
       ...notebook,
@@ -281,18 +274,18 @@ describe("workspace database", () => {
       activePageNumber: 1,
       spreadIndex: 0,
     };
-    await deletePage(notebook.id, 2, updated);
+    await workspaceDb.deletePage(notebook.id, 2, updated);
 
-    expect((await getNotebook(notebook.id))?.pageCount).toBe(3);
-    expect((await loadPage(notebook.id, 1))?.name).toBe("First");
-    expect((await loadPage(notebook.id, 2))?.name).toBe("Third");
-    expect(await loadPage(notebook.id, 3)).toBeNull();
-    expect(await loadSnapshots(notebook.id, 3)).toEqual({
+    expect((await workspaceDb.getNotebook(notebook.id))?.pageCount).toBe(3);
+    expect((await workspaceDb.loadPage(notebook.id, 1))?.name).toBe("First");
+    expect((await workspaceDb.loadPage(notebook.id, 2))?.name).toBe("Third");
+    expect(await workspaceDb.loadPage(notebook.id, 3)).toBeNull();
+    expect(await workspaceDb.loadSnapshots(notebook.id, 3)).toEqual({
       2: snapshot3.svg,
     });
-    expect(await getAsset(notebook.id, "exclusive")).toBeNull();
-    expect(await getAsset(notebook.id, "shared")).not.toBeNull();
-    const summaries = await loadPageSummaries(updated);
+    expect(await workspaceDb.getAsset(notebook.id, "exclusive")).toBeNull();
+    expect(await workspaceDb.getAsset(notebook.id, "shared")).not.toBeNull();
+    const summaries = await workspaceDb.loadPageSummaries(updated);
     expect(summaries.map((row) => row.name)).toEqual([
       "First",
       "Third",
@@ -323,22 +316,22 @@ describe("workspace database", () => {
       createdAt: removedPage.updatedAt,
     };
 
-    await saveWorkspaceChanges({
+    await workspaceDb.saveWorkspaceChanges({
       notebooks: [removed, kept],
       pages: [removedPage, keptPage],
     });
-    await saveSnapshot(snapshot);
-    await saveAsset("remove-book", "asset", new Blob(["removed"]));
-    await saveAsset("kept-book", "asset", new Blob(["kept"]));
+    await workspaceDb.saveSnapshot(snapshot);
+    await workspaceDb.saveAsset("remove-book", "asset", new Blob(["removed"]));
+    await workspaceDb.saveAsset("kept-book", "asset", new Blob(["kept"]));
 
-    await deleteNotebook("remove-book");
+    await workspaceDb.deleteNotebook("remove-book");
 
-    expect(await getNotebook("remove-book")).toBeNull();
-    expect(await loadPage("remove-book", 1)).toBeNull();
-    expect(await loadSnapshots("remove-book", 1)).toEqual({});
-    expect(await getAsset("remove-book", "asset")).toBeNull();
-    expect(await getNotebook("kept-book")).not.toBeNull();
-    expect(await loadPage("kept-book", 1)).not.toBeNull();
-    expect(await getAsset("kept-book", "asset")).not.toBeNull();
+    expect(await workspaceDb.getNotebook("remove-book")).toBeNull();
+    expect(await workspaceDb.loadPage("remove-book", 1)).toBeNull();
+    expect(await workspaceDb.loadSnapshots("remove-book", 1)).toEqual({});
+    expect(await workspaceDb.getAsset("remove-book", "asset")).toBeNull();
+    expect(await workspaceDb.getNotebook("kept-book")).not.toBeNull();
+    expect(await workspaceDb.loadPage("kept-book", 1)).not.toBeNull();
+    expect(await workspaceDb.getAsset("kept-book", "asset")).not.toBeNull();
   });
 });
