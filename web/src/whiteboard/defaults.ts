@@ -191,7 +191,6 @@ export function createNotebookMeta(
     pageSize: { ...APP_DEFAULTS.page.size },
     spreadIndex: 0,
     activePageNumber: 1,
-    pagesSeeded: true,
     createdAt: now,
     updatedAt: now,
     ...overrides,

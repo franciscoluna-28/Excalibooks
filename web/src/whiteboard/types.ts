@@ -127,7 +127,6 @@ export interface NotebookMeta {
   pageSize: PageSize;
   spreadIndex: number;
   activePageNumber: number;
-  pagesSeeded?: true;
   createdAt: string;
   updatedAt: string;
 }
@@ -199,25 +198,9 @@ export interface EngineCallbacks {
 }
 
 export interface AssetRecord {
+  notebookId: string;
   id: string;
   blob: Blob;
   mimeType: string;
   createdAt: string;
-}
-
-export interface WhiteboardStorage {
-  listNotebooks: () => Promise<NotebookMeta[]>;
-  loadNotebook: (notebookId: string) => Promise<NotebookMeta | null>;
-  saveNotebook: (meta: NotebookMeta) => Promise<void>;
-  loadPage: (notebookId: string, pageNumber: number) => Promise<PageDoc | null>;
-  savePage: (page: PageDoc) => Promise<void>;
-  putAsset: (id: string, blob: Blob) => Promise<void>;
-  getAsset: (id: string) => Promise<Blob | null>;
-  seedMissingPages: (notebookId: string, pageCount: number) => Promise<number>;
-  getPageSummaries: (notebookId: string) => Promise<PageSummary[]>;
-  savePageSnapshot: (snapshot: PageSnapshot) => Promise<void>;
-  getPageSnapshot: (
-    notebookId: string,
-    pageNumber: number,
-  ) => Promise<PageSnapshot | null>;
 }

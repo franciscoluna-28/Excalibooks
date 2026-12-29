@@ -1,4 +1,4 @@
-import type { WhiteboardStorage } from "./types";
+import { getAsset } from "@/workspace/db";
 
 const urlCache = new Map<string, string>();
 
@@ -17,14 +17,14 @@ export function getCachedAssetUrl(assetId: string): string | null {
 }
 
 export async function loadAssetUrl(
-  storage: WhiteboardStorage,
+  notebookId: string,
   assetId: string,
 ): Promise<string | null> {
   const cached = urlCache.get(assetId);
   if (cached) {
     return cached;
   }
-  const blob = await storage.getAsset(assetId);
+  const blob = await getAsset(notebookId, assetId);
   if (!blob) {
     return null;
   }

@@ -51,5 +51,4 @@ export {
   SpreadHistory,
   type SpreadSnapshot,
 } from "./history";
-export { IndexedDbStorage, whiteboardStorage } from "./storage";
 export * from "./types";

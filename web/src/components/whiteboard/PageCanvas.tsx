@@ -12,19 +12,22 @@ import type {
   SceneElement,
   Tool,
   TransferDirection,
-  WhiteboardStorage,
 } from "@/whiteboard/types";
 import { PageContextMenu } from "./PageContextMenu";
 
 interface PageCanvasProps {
-  storage: WhiteboardStorage;
   page: PageDoc;
   active: boolean;
   tool: Tool;
+  revision: number;
+  registerEditor: (
+    notebookId: string,
+    pageNumber: number,
+    engine: WhiteboardEngine,
+  ) => () => void;
   onActivate: (pageNumber: number) => void;
   onCommit: (pageNumber: number, elements: SceneElement[]) => void;
   onToolChange: (tool: Tool) => void;
-  onReady: (pageNumber: number, engine: WhiteboardEngine | null) => void;
   onTransferRequest?: (
     pageNumber: number,
     request: ElementTransferRequest,
@@ -46,14 +49,14 @@ function cssFontFamily(font: HandFont): string {
 }
 
 export function PageCanvas({
-  storage,
   page,
   active,
   tool,
+  revision,
+  registerEditor,
   onActivate,
   onCommit,
   onToolChange,
-  onReady,
   onTransferRequest,
   onTransferHover,
 }: PageCanvasProps) {
@@ -69,14 +72,15 @@ export function PageCanvas({
     commitTextEdit,
     engine,
   } = usePageEngine({
-    storage,
     page,
     active,
     tool,
+    revision,
     onActivate,
     onCommit,
     onToolChange,
-    onReady,
+    onReady: (readyPage, engine) =>
+      registerEditor(readyPage.notebookId, readyPage.pageNumber, engine),
     onTransferRequest,
     onTransferHover,
     onContextMenuRequest: (_pageNumber, request) => setMenuRequest(request),

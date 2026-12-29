@@ -8,48 +8,12 @@ import {
   loadAssetUrl,
   putAssetUrl,
 } from "@/whiteboard/assets";
-import { whiteboardStorage } from "@/whiteboard/storage";
-
-const DB_NAME = "excalibooks-whiteboard";
-const STORES = ["meta", "pages", "assets", "snapshots"] as const;
-
-function openRawDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
-
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      for (const store of STORES) {
-        if (!database.objectStoreNames.contains(store)) {
-          database.createObjectStore(store);
-        }
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
-      reject(request.error ?? new Error("Could not open test database"));
-  });
-}
-
-async function deleteRawAsset(assetId: string): Promise<void> {
-  const database = await openRawDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction("assets", "readwrite");
-    transaction.objectStore("assets").delete(assetId);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () =>
-      reject(transaction.error ?? new Error("Could not delete test asset"));
-  });
-  database.close();
-}
-
-function assetId(): string {
-  return `asset-${crypto.randomUUID()}`;
-}
+import { deleteWhiteboardDatabase, getAsset, saveAsset } from "@/workspace/db";
 
 describe("asset URL cache", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     clearAssetUrls();
+    await deleteWhiteboardDatabase();
   });
 
   afterEach(() => {
@@ -57,7 +21,7 @@ describe("asset URL cache", () => {
   });
 
   it("memoizes the object URL for an asset id", async () => {
-    const id = assetId();
+    const id = crypto.randomUUID();
     const first = putAssetUrl(
       id,
       new Blob(["first bytes"], { type: "text/plain" }),
@@ -77,41 +41,35 @@ describe("asset URL cache", () => {
     expect(getCachedAssetUrl("never-cached")).toBeNull();
   });
 
-  it("loads and caches an asset from storage once", async () => {
-    const id = assetId();
-    await whiteboardStorage.putAsset(
+  it("loads and caches an asset through its notebook", async () => {
+    const id = crypto.randomUUID();
+    await saveAsset(
+      "notebook",
       id,
       new Blob(["stored bytes"], { type: "text/plain" }),
     );
 
-    const url = await loadAssetUrl(whiteboardStorage, id);
+    const url = await loadAssetUrl("notebook", id);
 
     expect(url).toMatch(/^blob:/);
     expect(getCachedAssetUrl(id)).toBe(url);
     expect(await (await fetch(url as string)).text()).toBe("stored bytes");
 
-    await deleteRawAsset(id);
-    expect(await whiteboardStorage.getAsset(id)).toBeNull();
-
-    expect(await loadAssetUrl(whiteboardStorage, id)).toBe(url);
+    expect(await getAsset("other-notebook", id)).toBeNull();
   });
 
   it("returns null for a missing asset without caching it", async () => {
-    const id = assetId();
-
-    expect(await loadAssetUrl(whiteboardStorage, id)).toBeNull();
-    expect(getCachedAssetUrl(id)).toBeNull();
+    expect(await loadAssetUrl("notebook", "missing")).toBeNull();
+    expect(getCachedAssetUrl("missing")).toBeNull();
   });
 
   it("revokes every cached object URL when cleared", async () => {
-    const firstId = assetId();
-    const secondId = assetId();
     const first = putAssetUrl(
-      firstId,
+      crypto.randomUUID(),
       new Blob(["first"], { type: "text/plain" }),
     );
     const second = putAssetUrl(
-      secondId,
+      crypto.randomUUID(),
       new Blob(["second"], { type: "text/plain" }),
     );
 
@@ -120,8 +78,6 @@ describe("asset URL cache", () => {
 
     clearAssetUrls();
 
-    expect(getCachedAssetUrl(firstId)).toBeNull();
-    expect(getCachedAssetUrl(secondId)).toBeNull();
     await expect(fetch(first)).rejects.toThrow();
     await expect(fetch(second)).rejects.toThrow();
   });

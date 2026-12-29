@@ -9,18 +9,17 @@ import type {
   TextEditRequest,
   Tool,
   TransferDirection,
-  WhiteboardStorage,
 } from "@/whiteboard/types";
 
 interface UsePageEngineOptions {
-  storage: WhiteboardStorage;
   page: PageDoc;
   active: boolean;
   tool: Tool;
+  revision: number;
   onActivate: (pageNumber: number) => void;
   onCommit: (pageNumber: number, elements: SceneElement[]) => void;
   onToolChange: (tool: Tool) => void;
-  onReady: (pageNumber: number, engine: WhiteboardEngine | null) => void;
+  onReady: (page: PageDoc, engine: WhiteboardEngine) => () => void;
   onTransferRequest?: (
     pageNumber: number,
     request: ElementTransferRequest,
@@ -36,10 +35,10 @@ interface UsePageEngineOptions {
 }
 
 export function usePageEngine({
-  storage,
   page,
   active,
   tool,
+  revision,
   onActivate,
   onCommit,
   onToolChange,
@@ -61,6 +60,7 @@ export function usePageEngine({
   const pageRef = useRef(page);
   const initialActiveRef = useRef(active);
   const initialToolRef = useRef(tool);
+  const syncedRevisionRef = useRef<number | null>(null);
   const [engine, setEngine] = useState<WhiteboardEngine | null>(null);
   const [textEdit, setTextEdit] = useState<TextEditRequest | null>(null);
   const [zoomPercent, setZoomPercent] = useState<number | null>(null);
@@ -77,6 +77,7 @@ export function usePageEngine({
 
   useEffect(() => {
     let cancelled = false;
+    let unregister: (() => void) | null = null;
     let localEngine: WhiteboardEngine | null = null;
 
     const start = async () => {
@@ -110,15 +111,15 @@ export function usePageEngine({
         },
       });
       engineRef.current = localEngine;
+      unregister = onReadyRef.current(currentPage, localEngine);
       setEngine(localEngine);
-      onReadyRef.current(pageNumber, localEngine);
     };
 
     void start();
 
     return () => {
       cancelled = true;
-      onReadyRef.current(pageRef.current.pageNumber, null);
+      unregister?.();
       localEngine?.destroy();
       engineRef.current = null;
     };
@@ -131,6 +132,21 @@ export function usePageEngine({
   useEffect(() => {
     engine?.setTool(tool);
   }, [engine, tool]);
+
+  useEffect(() => {
+    if (!engine) {
+      return;
+    }
+    if (syncedRevisionRef.current === null) {
+      syncedRevisionRef.current = revision;
+      return;
+    }
+    if (syncedRevisionRef.current === revision) {
+      return;
+    }
+    syncedRevisionRef.current = revision;
+    engine.replaceElements(pageRef.current.elements);
+  }, [engine, revision]);
 
   useEffect(() => {
     if (!textEditId) {
@@ -157,7 +173,7 @@ export function usePageEngine({
         .map((element) => element.assetId),
     );
     for (const assetId of assetIds) {
-      void loadAssetUrl(storage, assetId).then((url) => {
+      void loadAssetUrl(page.notebookId, assetId).then((url) => {
         if (!cancelled && url) {
           engine.registerImageAsset(assetId, url);
         }
@@ -166,7 +182,7 @@ export function usePageEngine({
     return () => {
       cancelled = true;
     };
-  }, [engine, page.elements, storage]);
+  }, [engine, page.elements, page.notebookId]);
 
   const commitTextEdit = () => {
     if (!textEdit || !engineRef.current) {
