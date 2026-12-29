@@ -14,8 +14,6 @@ let clipboard: SceneElement[] | null = null;
 
 export function copyElements(elements: readonly SceneElement[]): void {
   if (elements.length === 0) {
-    // Copying nothing keeps the current clipboard (Excalidraw behavior),
-    // so a stray ⌘C with an empty selection cannot wipe a copied element.
     return;
   }
   clipboard = cloneElements(elements);
