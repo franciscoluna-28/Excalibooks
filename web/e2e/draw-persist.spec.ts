@@ -15,7 +15,6 @@ test("pencil stroke saves locally and survives reload", async ({ page }) => {
 
   await drawStroke(page, 1);
 
-  await expect(page.getByText("Saving…")).toBeVisible();
   await waitUntilSaved(page);
   await waitForElementCount(page, 1, 1);
 

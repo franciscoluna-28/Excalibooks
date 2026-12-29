@@ -41,6 +41,7 @@ export function pageCanvas(page: Page, pageNumber: number): Locator {
 export async function drawStroke(page: Page, pageNumber = 1) {
   const canvas = pageCanvas(page, pageNumber);
   await expect(canvas).toBeVisible();
+  await expect(canvas.locator(".konvajs-content")).toBeAttached();
   const box = await canvas.boundingBox();
   if (!box) {
     throw new Error(`Canvas for page ${pageNumber} has no bounding box`);
@@ -72,17 +73,14 @@ export async function waitWhileSaving(page: Page) {
   await waitUntilSaved(page);
 }
 
-/** Force sidebar summaries to refetch from IndexedDB (goToPage bumps the version). */
-export async function refreshSidebarSummaries(page: Page) {
-  const next = page.getByRole("button", { name: "Next spread" });
-  const previous = page.getByRole("button", { name: "Previous spread" });
-  if (await next.isEnabled()) {
-    await next.click();
-    await previous.click();
-  } else {
-    await previous.click();
-    await next.click();
-  }
+export async function openNotebookActions(page: Page, title: string) {
+  const trigger = page.getByRole("button", {
+    name: `Notebook ${title} actions`,
+    exact: true,
+  });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await expect(page.getByRole("menu")).toBeVisible();
 }
 
 export async function readPageElements(
@@ -100,8 +98,8 @@ export async function readPageElements(
       try {
         const record: { elements?: unknown[] } | undefined = await new Promise(
           (resolve, reject) => {
-            const tx = db.transaction("pages", "readonly");
-            const get = tx.objectStore("pages").get(`${notebookId}:${pn}`);
+            const tx = db.transaction("pageDocs", "readonly");
+            const get = tx.objectStore("pageDocs").get([notebookId, pn]);
             get.onsuccess = () => resolve(get.result as never);
             get.onerror = () => reject(get.error ?? new Error("get failed"));
           },

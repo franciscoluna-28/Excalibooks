@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import {
   drawStroke,
   openSidebar,
-  refreshSidebarSummaries,
   waitForElementCount,
   waitForReady,
   waitUntilSaved,
@@ -52,7 +51,6 @@ test("favorite star filters to favorites only", async ({ page }) => {
   await starPage1.hover();
   await starPage1.click();
   await waitUntilSaved(page);
-  await refreshSidebarSummaries(page);
   await expect(
     sidebar.getByRole("button", { name: "Unstar page 1", exact: true }),
   ).toBeVisible();
