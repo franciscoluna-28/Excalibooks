@@ -270,6 +270,9 @@ export class WhiteboardEngine {
     height: number;
   }): Promise<void> {
     const image = await this.loadImage(input.url);
+    if (this.destroyed) {
+      return;
+    }
     this.view.cacheImage(input.assetId, image);
 
     const maxWidth = this.pageSize.width * IMAGE_MAX_PAGE_FRACTION;
