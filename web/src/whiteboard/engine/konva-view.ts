@@ -23,6 +23,7 @@ import { freedrawOutline } from "./freedraw-outline";
 const { transformer: transformerDefaults } = APP_DEFAULTS;
 
 export const MIN_STAGE_DIMENSION = 1;
+export const MAX_TEXT_WIDTH = 800;
 const MIN_HIT_STROKE_WIDTH = 14;
 const FREEDRAW_HIT_STROKE_WIDTH = 24;
 const MIN_TRANSFORM_BOX_SIZE = 4;
@@ -42,6 +43,12 @@ export interface NodeStyle {
   listening: boolean;
   /** Text nodes listen whenever the page is active, whatever the tool. */
   active: boolean;
+}
+
+export interface MeasuredSize {
+  width: number;
+  height: number;
+  wrapped?: boolean;
 }
 
 export interface KonvaNodeEvents {
@@ -77,6 +84,13 @@ export function fontFamily(font: TextElement["fontFamily"]): string {
     return "ui-monospace, SFMono-Regular, Menlo, monospace";
   }
   return APP_DEFAULTS.element.font.family;
+}
+
+export function textWrapWidth(pageSize: PageSize, x: number): number {
+  return Math.max(
+    MIN_ELEMENT_DIMENSION,
+    Math.min(MAX_TEXT_WIDTH, pageSize.width - x),
+  );
 }
 
 /**
@@ -195,14 +209,19 @@ export class KonvaView {
   }
 
   /** Rebuilds every node from the scene; callers clear selection first. */
-  rebuild(elements: readonly SceneElement[]): void {
+  rebuild(elements: readonly SceneElement[]): Map<string, MeasuredSize> {
     this.content.destroyChildren();
     this.nodes.clear();
     this.transformer.nodes([]);
+    const measured = new Map<string, MeasuredSize>();
     for (const element of elements) {
-      this.create(element);
+      const size = this.create(element);
+      if (size) {
+        measured.set(element.id, size);
+      }
     }
     this.layer.batchDraw();
+    return measured;
   }
 
   /**
@@ -210,10 +229,10 @@ export class KonvaView {
    * own size; the returned dimensions must be written back to the element
    * by the caller (the engine), keeping measurement out of the document.
    */
-  create(element: SceneElement): { width: number; height: number } | null {
+  create(element: SceneElement): MeasuredSize | null {
     const style = this.style;
     let node: Konva.Node;
-    let measured: { width: number; height: number } | null = null;
+    let measured: MeasuredSize | null = null;
     const common = {
       id: element.id,
       x: element.x + element.width / 2,
@@ -371,15 +390,7 @@ export class KonvaView {
         wrap: "none",
         listening: style.active,
       });
-      const textNode = node as Konva.Text;
-      const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
-      const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
-      measured = { width, height };
-      textNode.offset({ x: width / 2, y: height / 2 });
-      textNode.position({
-        x: textElement.x + width / 2,
-        y: textElement.y + height / 2,
-      });
+      measured = this.layoutTextNode(node as Konva.Text, textElement);
     } else {
       const imageElement = element as ImageElement;
       node = new Konva.Image({
@@ -398,13 +409,18 @@ export class KonvaView {
     return measured;
   }
 
-  update(element: SceneElement): void {
+  update(element: SceneElement): MeasuredSize | null {
     const node = this.nodes.get(element.id);
     if (!node) {
       this.create(element);
-      return;
+      return null;
     }
     node.setAttr("element", element);
+    if (element.type === "text") {
+      const measured = this.layoutTextNode(node as Konva.Text, element);
+      this.layer.batchDraw();
+      return measured;
+    }
     node.position({
       x: element.x + element.width / 2,
       y: element.y + element.height / 2,
@@ -431,6 +447,37 @@ export class KonvaView {
       }
     }
     this.layer.batchDraw();
+    return null;
+  }
+
+  private layoutTextNode(node: Konva.Text, element: TextElement): MeasuredSize {
+    node.text(element.text || " ");
+    node.fontFamily(fontFamily(element.fontFamily));
+    node.fontSize(element.fontSize);
+    node.lineHeight(element.lineHeight);
+    node.fill(element.strokeColor);
+    node.setAttr("width", undefined);
+    node.setAttr("height", undefined);
+    node.wrap("none");
+
+    const naturalWidth = Math.max(MIN_ELEMENT_DIMENSION, node.width());
+    const fixedWidth = element.autoResize === false;
+    const limit = fixedWidth
+      ? Math.max(MIN_ELEMENT_DIMENSION, element.width)
+      : textWrapWidth(this.pageSize, element.x);
+    const wrapped = fixedWidth || naturalWidth > limit;
+    const width = wrapped ? limit : naturalWidth;
+    node.wrap(wrapped ? "word" : "none");
+    node.width(width);
+
+    const height = Math.max(MIN_ELEMENT_DIMENSION, node.height());
+    node.offset({ x: width / 2, y: height / 2 });
+    node.position({
+      x: element.x + width / 2,
+      y: element.y + height / 2,
+    });
+    node.rotation(radToDeg(element.angle));
+    return { width, height, wrapped };
   }
 
   removeNode(id: string): void {

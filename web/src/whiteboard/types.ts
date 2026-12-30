@@ -102,6 +102,7 @@ export interface TextElement extends ElementBase {
   fontFamily: HandFont;
   fontSize: number;
   lineHeight: number;
+  autoResize?: boolean;
 }
 
 export interface ImageElement extends ElementBase {
@@ -165,11 +166,20 @@ export interface PageSnapshot {
 export interface TextEditRequest {
   elementId: string;
   value: string;
-  rect: Rect;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
   fontSize: number;
   lineHeight: number;
+  wrapWidth: number;
+  autoResize: boolean;
   color: string;
   fontFamily: HandFont;
+  zoom: number;
+  cameraX: number;
+  cameraY: number;
 }
 
 export type TransferDirection = "left" | "right";

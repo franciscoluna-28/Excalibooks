@@ -44,10 +44,10 @@ import {
   type PointerInput,
 } from "./interaction";
 import {
-  fontFamily,
   KonvaView,
   MIN_STAGE_DIMENSION,
   THUMBNAIL_PIXEL_RATIO,
+  textWrapWidth,
 } from "./konva-view";
 import { SceneDocument } from "./scene";
 import { TOOL_META } from "./tools";
@@ -63,7 +63,6 @@ const TEXT_STROKE_WIDTH = 0.5;
 const MARQUEE_DEAD_ZONE = 2;
 const MIN_TEXT_SCALE = 0.01;
 const MIN_FONT_SIZE = 6;
-const MIN_TEXT_EDIT_WIDTH = 24;
 const SCALE_SNAP_EPSILON = 1e-3;
 const NO_IMAGE_STROKE_WIDTH = 0;
 const MAX_IMAGE_SCALE = 1;
@@ -335,7 +334,7 @@ export class WhiteboardEngine {
       return;
     }
 
-    const rect = node.getClientRect();
+    const autoResize = element.autoResize !== false;
     this.editingTextId = elementId;
     node.visible(false);
     this.view.stage.listening(false);
@@ -344,16 +343,22 @@ export class WhiteboardEngine {
     const request: TextEditRequest = {
       elementId,
       value: element.text,
-      rect: {
-        x: rect.x,
-        y: rect.y,
-        width: Math.max(rect.width, MIN_TEXT_EDIT_WIDTH),
-        height: Math.max(rect.height, element.fontSize * this.camera.scale),
-      },
-      fontSize: element.fontSize * this.camera.scale,
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+      angle: element.angle,
+      fontSize: element.fontSize,
       lineHeight: element.lineHeight,
+      wrapWidth: autoResize
+        ? textWrapWidth(this.pageSize, element.x)
+        : Math.max(MIN_ELEMENT_DIMENSION, element.width),
+      autoResize,
       color: element.strokeColor,
       fontFamily: element.fontFamily,
+      zoom: this.camera.scale,
+      cameraX: this.camera.x,
+      cameraY: this.camera.y,
     };
     this.callbacks.onTextEditRequest(request);
   }
@@ -388,20 +393,12 @@ export class WhiteboardEngine {
 
     element.text = value;
     element.updatedAt = nowIso();
-    const textNode = node as Konva.Text;
-    textNode.text(value);
-    textNode.fontSize(element.fontSize);
-    textNode.fontFamily(fontFamily(element.fontFamily));
-    textNode.lineHeight(element.lineHeight);
-    const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
-    const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
-    element.width = width;
-    element.height = height;
-    textNode.position({
-      x: element.x + width / 2,
-      y: element.y + height / 2,
-    });
-    textNode.offset({ x: width / 2, y: height / 2 });
+    const measured = this.view.update(element);
+    if (measured) {
+      this.applyTextSize(element, measured);
+      clampElementToPage(element, this.pageSize);
+      this.view.update(element);
+    }
 
     this.scene.setSelection([elementId]);
     this.updateTransformer();
@@ -838,6 +835,7 @@ export class WhiteboardEngine {
       fontFamily: "virgil",
       fontSize: elementDefaults.font.size,
       lineHeight: elementDefaults.font.lineHeight,
+      autoResize: true,
     };
     this.scene.add(element);
     this.createNode(element);
@@ -1044,14 +1042,30 @@ export class WhiteboardEngine {
 
   private rebuildNodes(): void {
     this.scene.clearSelection();
-    this.view.rebuild(this.scene.elements);
+    const measured = this.view.rebuild(this.scene.elements);
+    for (const element of this.scene.elements) {
+      const size = measured.get(element.id);
+      if (element.type === "text" && size) {
+        this.applyTextSize(element, size);
+      }
+    }
   }
 
   private createNode(element: SceneElement): void {
     const measured = this.view.create(element);
-    if (measured) {
-      element.width = measured.width;
-      element.height = measured.height;
+    if (measured && element.type === "text") {
+      this.applyTextSize(element, measured);
+    }
+  }
+
+  private applyTextSize(
+    element: TextElement,
+    measured: { width: number; height: number; wrapped?: boolean },
+  ): void {
+    element.width = measured.width;
+    element.height = measured.height;
+    if (measured.wrapped) {
+      element.autoResize = false;
     }
   }
 
@@ -1083,20 +1097,21 @@ export class WhiteboardEngine {
     if (element.type === "text") {
       const scale = Math.max(scaleX, scaleY, MIN_TEXT_SCALE);
       node.scale({ x: 1, y: 1 });
-      const textNode = node as Konva.Text;
+      const fixedWidth = element.autoResize === false;
       element.fontSize = Math.max(MIN_FONT_SIZE, element.fontSize * scale);
-      textNode.fontSize(element.fontSize);
-      const width = Math.max(MIN_ELEMENT_DIMENSION, textNode.width());
-      const height = Math.max(MIN_ELEMENT_DIMENSION, textNode.height());
-      element.width = width;
-      element.height = height;
-      element.x = center.x - width / 2;
-      element.y = center.y - height / 2;
+      if (fixedWidth) {
+        element.width = Math.max(MIN_ELEMENT_DIMENSION, element.width * scaleX);
+      }
+      element.x = center.x - element.width / 2;
+      element.y = center.y - element.height / 2;
       element.angle = angle;
       element.updatedAt = nowIso();
-      textNode.position({ x: center.x, y: center.y });
-      textNode.offset({ x: width / 2, y: height / 2 });
-      textNode.rotation(node.rotation());
+      const measured = this.view.update(element);
+      if (measured) {
+        this.applyTextSize(element, measured);
+        element.x = center.x - measured.width / 2;
+        element.y = center.y - measured.height / 2;
+      }
       if (clampToPage) {
         clampElementToPage(element, this.pageSize);
       }

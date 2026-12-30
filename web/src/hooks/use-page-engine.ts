@@ -156,7 +156,10 @@ export function usePageEngine({
       const textarea = textareaRef.current;
       if (textarea) {
         textarea.focus();
-        textarea.select();
+        textarea.setSelectionRange(
+          textarea.value.length,
+          textarea.value.length,
+        );
       }
     });
     return () => cancelAnimationFrame(frame);
