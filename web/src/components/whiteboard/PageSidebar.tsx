@@ -89,7 +89,7 @@ export function PageSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
           <SidebarGroup className="min-h-0 flex-1 p-0">
-            <SidebarGroupContent className="flex h-full min-h-0 flex-col">
+            <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
               <div className="flex flex-col gap-3 border-b border-sidebar-border px-3 py-2.5">
                 <span className="truncate text-sm font-medium text-sidebar-foreground">
                   Pages
@@ -145,7 +145,7 @@ export function PageSidebar({
                   </Button>
                 </div>
               </div>
-              <ScrollArea className="h-full">
+              <ScrollArea className="min-h-0 flex-1">
                 <PageSidebarMenu
                   visible={visible}
                   activePageNumber={activePageNumber}

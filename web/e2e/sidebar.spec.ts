@@ -38,6 +38,33 @@ test("sidebar opens, navigates by page, and filters", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("sidebar page list stays inside the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await waitForReady(page);
+  await openSidebar(page);
+
+  const scrollArea = page.locator('[data-slot="scroll-area-viewport"]');
+  const box = await scrollArea.boundingBox();
+  if (!box) {
+    throw new Error("Sidebar scroll area has no bounding box");
+  }
+  expect(box.y + box.height).toBeLessThanOrEqual(720);
+  await expect
+    .poll(() =>
+      scrollArea.evaluate(
+        (element) => element.scrollHeight > element.clientHeight,
+      ),
+    )
+    .toBe(true);
+  await scrollArea.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(
+    page.getByRole("button", { name: "Page 200", exact: true }),
+  ).toBeVisible();
+});
+
 test("favorite star filters to favorites only", async ({ page }) => {
   await page.goto("/");
   await waitForReady(page);
