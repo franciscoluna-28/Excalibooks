@@ -151,10 +151,8 @@ export function PageSidebar({
                   activePageNumber={activePageNumber}
                   thumbnails={thumbnails}
                   emptyMessage={emptyMessage}
-                  canDelete={summaries.length > 1}
                   onNavigate={onNavigate}
                   onToggleFavorite={onToggleFavorite}
-                  onRequestDelete={workspaceDialogActions.openDeletePage}
                 />
               </ScrollArea>
             </SidebarGroupContent>

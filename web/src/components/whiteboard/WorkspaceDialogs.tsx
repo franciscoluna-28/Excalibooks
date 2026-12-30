@@ -39,10 +39,6 @@ type DeleteNotebookDialogState = Extract<
   WorkspaceDialogState,
   { kind: "delete-notebook" }
 >;
-type DeletePageDialogState = Extract<
-  WorkspaceDialogState,
-  { kind: "delete-page" }
->;
 
 function RenameNotebookDialog({
   dialog,
@@ -145,42 +141,6 @@ function DeleteNotebookDialog({
   );
 }
 
-function DeletePageDialog({ dialog }: { dialog: DeletePageDialogState }) {
-  const actions = workspace;
-  const close = workspaceDialogActions.close;
-  const confirm = () => {
-    actions.deletePage(dialog.pageNumber);
-    close();
-  };
-
-  return (
-    <AlertDialog
-      open={true}
-      onOpenChange={(open) => {
-        if (!open) {
-          close();
-        }
-      }}
-    >
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete page</AlertDialogTitle>
-          <AlertDialogDescription>
-            Delete {dialog.pageLabel}? Its content will be removed and later
-            pages will shift left.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={close}>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={confirm}>
-            Delete page
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 export function WorkspaceDialogs() {
   const dialog = useWorkspaceDialog((state) => state);
 
@@ -191,7 +151,5 @@ export function WorkspaceDialogs() {
       return <RenameNotebookDialog dialog={dialog} />;
     case "delete-notebook":
       return <DeleteNotebookDialog dialog={dialog} />;
-    case "delete-page":
-      return <DeletePageDialog dialog={dialog} />;
   }
 }

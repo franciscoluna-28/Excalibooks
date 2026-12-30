@@ -1,10 +1,10 @@
 "use client";
 
-import { Star, Trash2 } from "lucide-react";
+import { Star } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import {
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
@@ -18,10 +18,8 @@ interface PageSidebarMenuProps {
   thumbnails: Record<number, string>;
   /** Message for the empty state; the caller owns search/filter semantics. */
   emptyMessage: string;
-  canDelete: boolean;
   onNavigate: (pageNumber: number) => void;
   onToggleFavorite: (pageNumber: number, favorite: boolean) => void;
-  onRequestDelete: (page: PageSummary) => void;
 }
 
 export function PageSidebarMenu({
@@ -29,10 +27,8 @@ export function PageSidebarMenu({
   activePageNumber,
   thumbnails,
   emptyMessage,
-  canDelete,
   onNavigate,
   onToggleFavorite,
-  onRequestDelete,
 }: PageSidebarMenuProps) {
   return (
     <SidebarMenu className="px-1.5 py-2">
@@ -49,7 +45,7 @@ export function PageSidebarMenu({
               <SidebarMenuButton
                 isActive={active}
                 className={cn(
-                  "h-auto gap-2 px-1.5 py-1.5 pr-[4.5rem]",
+                  "h-auto gap-2 px-1.5 py-1.5",
                   active &&
                     "bg-wb-accent/10 font-medium ring-1 ring-wb-accent/40",
                 )}
@@ -92,45 +88,29 @@ export function PageSidebarMenu({
                     name: summary.name,
                   })}
                 </span>
-                {summary.favorite ? (
-                  <Star
-                    aria-hidden
-                    className="size-3 shrink-0 fill-amber-400 text-amber-500"
-                  />
-                ) : null}
               </SidebarMenuButton>
-              <div className="absolute top-1/2 right-1.5 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-sidebar-border bg-sidebar/95 p-0.5 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-hover/menu-item:opacity-100 focus-within:opacity-100">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={
-                    summary.favorite
-                      ? `Unstar page ${summary.pageNumber}`
-                      : `Star page ${summary.pageNumber}`
-                  }
-                  onClick={() =>
-                    onToggleFavorite(summary.pageNumber, !summary.favorite)
-                  }
-                >
-                  <Star
-                    className={cn(
-                      "size-3.5",
-                      summary.favorite && "fill-amber-400 text-amber-500",
-                    )}
-                  />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={!canDelete}
-                  aria-label={`Delete page ${summary.pageNumber}`}
-                  onClick={() => onRequestDelete(summary)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
+              <SidebarMenuAction
+                showOnHover
+                aria-label={
+                  summary.favorite
+                    ? `Unstar page ${summary.pageNumber}`
+                    : `Star page ${summary.pageNumber}`
+                }
+                className={cn(
+                  "top-1/2! right-2 -translate-y-1/2 peer-data-[size=default]/menu-button:top-1/2! peer-data-[size=sm]/menu-button:top-1/2! peer-data-[size=lg]/menu-button:top-1/2!",
+                  summary.favorite && "opacity-100",
+                )}
+                onClick={() =>
+                  onToggleFavorite(summary.pageNumber, !summary.favorite)
+                }
+              >
+                <Star
+                  className={cn(
+                    "size-3.5",
+                    summary.favorite && "fill-amber-400 text-amber-500",
+                  )}
+                />
+              </SidebarMenuAction>
             </SidebarMenuItem>
           );
         })

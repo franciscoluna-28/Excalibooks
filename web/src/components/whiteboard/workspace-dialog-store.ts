@@ -1,8 +1,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
-import { getPageLabel } from "@/whiteboard/defaults";
-import type { NotebookMeta, PageSummary } from "@/whiteboard/types";
+import type { NotebookMeta } from "@/whiteboard/types";
 
 export type WorkspaceDialogState =
   | { kind: "closed" }
@@ -11,8 +10,7 @@ export type WorkspaceDialogState =
       notebookId: string;
       initialTitle: string;
     }
-  | { kind: "delete-notebook"; notebookId: string; title: string }
-  | { kind: "delete-page"; pageNumber: number; pageLabel: string };
+  | { kind: "delete-notebook"; notebookId: string; title: string };
 
 interface WorkspaceDialogStore {
   dialog: WorkspaceDialogState;
@@ -39,13 +37,6 @@ export const workspaceDialogActions = {
       kind: "delete-notebook",
       notebookId: notebook.id,
       title: notebook.title,
-    });
-  },
-  openDeletePage: (page: PageSummary) => {
-    setDialog({
-      kind: "delete-page",
-      pageNumber: page.pageNumber,
-      pageLabel: getPageLabel(page),
     });
   },
   close: () => {

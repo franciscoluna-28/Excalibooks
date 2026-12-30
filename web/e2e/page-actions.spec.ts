@@ -74,35 +74,25 @@ test("notebook menu confirms deletion with an alert dialog", async ({
   ).toBeVisible();
 });
 
-test("page trash asks for confirmation and shifts later pages", async ({
-  page,
-}) => {
+test("pages can be favorited but not deleted", async ({ page }) => {
   await page.goto("/");
   await waitForReady(page);
   await openSidebar(page);
 
-  const trash = page.getByRole("button", {
+  const deletePage = page.getByRole("button", {
     name: "Delete page 1",
     exact: true,
   });
-  await trash.hover();
-  await trash.click();
+  await expect(deletePage).toHaveCount(0);
 
-  const alert = page.getByRole("alertdialog");
-  await expect(alert).toBeVisible();
-  await expect(alert.getByText(/Delete Page 1\?/)).toBeVisible();
-  await alert.getByRole("button", { name: "Cancel" }).click();
-  await expect(alert).toBeHidden();
+  const star = page.getByRole("button", {
+    name: "Star page 1",
+    exact: true,
+  });
+  await star.hover();
+  await star.click();
+  await expect(
+    page.getByRole("button", { name: "Unstar page 1", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(/Pages 1–2 of 200/)).toBeVisible();
-
-  await trash.hover();
-  await trash.click();
-  await expect(alert).toBeVisible();
-  await alert.getByRole("button", { name: "Delete page" }).click();
-  await expect(alert).toBeHidden();
-  await expect(page.getByText(/Pages 1–2 of 199/)).toBeVisible();
-
-  await page.reload();
-  await waitForReady(page);
-  await expect(page.getByText(/Pages 1–2 of 199/)).toBeVisible();
 });
