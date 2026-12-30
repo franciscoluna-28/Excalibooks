@@ -1,13 +1,24 @@
 import { expect, test } from "@playwright/test";
 import { waitForReady } from "./helpers";
 
-const TOOLS = ["Pencil", "Eraser", "Pan", "Select"] as const;
+const TOOLS = [
+  "Select",
+  "Pan",
+  "Rectangle",
+  "Diamond",
+  "Ellipse",
+  "Arrow",
+  "Pencil",
+  "Text",
+  "Eraser",
+] as const;
 
 test("toolbar switches tools and exposes aria-pressed state", async ({
   page,
 }) => {
   await page.goto("/");
   await waitForReady(page);
+  await expect(page.getByRole("button", { name: "Line" })).toHaveCount(0);
 
   await expect(page.getByRole("button", { name: "Pencil" })).toHaveAttribute(
     "aria-pressed",

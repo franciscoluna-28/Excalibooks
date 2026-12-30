@@ -1,12 +1,17 @@
 "use client";
 
 import {
+  ArrowRight,
+  Circle,
+  Diamond,
   Eraser,
   Hand,
   Image as ImageIcon,
   MousePointer2,
   Pencil,
   Redo2,
+  Square,
+  Type,
   Undo2,
 } from "lucide-react";
 
@@ -21,10 +26,15 @@ type ToolItem = {
 };
 
 const TOOLS: ToolItem[] = [
-  { tool: "freedraw", label: "Pencil", icon: Pencil },
-  { tool: "eraser", label: "Eraser", icon: Eraser },
-  { tool: "hand", label: "Pan", icon: Hand },
   { tool: "select", label: "Select", icon: MousePointer2 },
+  { tool: "hand", label: "Pan", icon: Hand },
+  { tool: "rectangle", label: "Rectangle", icon: Square },
+  { tool: "diamond", label: "Diamond", icon: Diamond },
+  { tool: "ellipse", label: "Ellipse", icon: Circle },
+  { tool: "arrow", label: "Arrow", icon: ArrowRight },
+  { tool: "freedraw", label: "Pencil", icon: Pencil },
+  { tool: "text", label: "Text", icon: Type },
+  { tool: "eraser", label: "Eraser", icon: Eraser },
 ];
 
 interface ToolbarProps {
