@@ -46,6 +46,11 @@ export function WhiteboardView() {
     withEngine: actions.withActiveEditor,
     onUndo: actions.undo,
     onRedo: actions.redo,
+    onInsertImage: (file) => {
+      void actions
+        .insertImage(file)
+        .catch(() => toast.error("Could not insert image."));
+    },
   });
 
   useEffect(() => {

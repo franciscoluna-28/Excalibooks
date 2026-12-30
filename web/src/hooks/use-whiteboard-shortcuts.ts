@@ -8,6 +8,7 @@ interface UseWhiteboardShortcutsOptions {
   withEngine: (action: (engine: WhiteboardEngine) => void) => void;
   onUndo: () => void;
   onRedo: () => void;
+  onInsertImage: (file: File) => void | Promise<void>;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -21,6 +22,26 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+function pastedImageFile(data: DataTransfer | null): File | null {
+  if (!data) {
+    return null;
+  }
+  for (const item of Array.from(data.items)) {
+    if (item.kind === "file" && item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (file) {
+        return file;
+      }
+    }
+  }
+  for (const file of Array.from(data.files)) {
+    if (file.type.startsWith("image/")) {
+      return file;
+    }
+  }
+  return null;
+}
+
 /**
  * Excalidraw's keyboard shortcuts for the actions this app supports:
  * clipboard, delete, select all, undo/redo, z-order edges and zoom.
@@ -29,11 +50,31 @@ export function useWhiteboardShortcuts({
   withEngine,
   onUndo,
   onRedo,
+  onInsertImage,
 }: UseWhiteboardShortcutsOptions) {
-  const handlersRef = useRef({ withEngine, onUndo, onRedo });
-  handlersRef.current = { withEngine, onUndo, onRedo };
+  const handlersRef = useRef({ withEngine, onUndo, onRedo, onInsertImage });
+  handlersRef.current = { withEngine, onUndo, onRedo, onInsertImage };
 
   useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+      const { withEngine: run, onInsertImage: insertImage } =
+        handlersRef.current;
+      const image = pastedImageFile(event.clipboardData);
+      if (image) {
+        event.preventDefault();
+        void insertImage(image);
+        return;
+      }
+      const elements = readClipboard();
+      if (elements) {
+        event.preventDefault();
+        run((engine) => engine.pasteElements(elements));
+      }
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) {
         return;
@@ -116,14 +157,6 @@ export function useWhiteboardShortcuts({
           run((engine) => copyElements(engine.cutSelection()));
           break;
         }
-        case "v": {
-          const elements = readClipboard();
-          if (elements) {
-            event.preventDefault();
-            run((engine) => engine.pasteElements(elements));
-          }
-          break;
-        }
         case "a": {
           event.preventDefault();
           run((engine) => engine.selectAll());
@@ -138,6 +171,10 @@ export function useWhiteboardShortcuts({
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("paste", onPaste);
+    };
   }, []);
 }
