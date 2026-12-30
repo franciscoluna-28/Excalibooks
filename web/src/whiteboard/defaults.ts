@@ -94,8 +94,8 @@ export const APP_DEFAULTS = {
   },
   transformer: {
     accentColor: "oklch(0.5854 0.2041 277.1173)",
-    handleSize: 4,
-    handleHitSize: 12,
+    handleSize: 6,
+    handleHitSize: 8,
     handleStrokeWidth: 1,
     handleCornerRadius: 1,
     borderStrokeWidth: 1,

@@ -557,6 +557,22 @@ export class KonvaView {
     });
     const imageOnly = selected.length === 1 && selected[0]?.type === "image";
     const padding = imageOnly ? 0 : transformerDefaults.padding / scale;
+    const textOnly = selected.length === 1 && selected[0]?.type === "text";
+
+    this.transformer.enabledAnchors(
+      textOnly
+        ? ["top-left", "top-right", "bottom-left", "bottom-right"]
+        : [
+            "top-left",
+            "top-center",
+            "top-right",
+            "middle-right",
+            "bottom-right",
+            "bottom-center",
+            "bottom-left",
+            "middle-left",
+          ],
+    );
 
     this.transformer.anchorSize(transformerDefaults.handleSize / scale);
     this.transformer.anchorStrokeWidth(
@@ -629,6 +645,8 @@ export class KonvaView {
   }
 
   private attachNodeEvents(node: Konva.Node): void {
+    node.on("pointerenter", () => this.events.pointerEnter(node));
+    node.on("pointerleave", () => this.events.pointerLeave(node));
     node.on("dragstart", () => this.events.dragStart(node));
     node.on("dragmove", () => this.events.dragMove(node));
     node.on("dragend", () => this.events.dragEnd(node));

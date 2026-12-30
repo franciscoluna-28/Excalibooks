@@ -115,6 +115,7 @@ export class WhiteboardEngine {
   private readonly view: KonvaView;
   private readonly camera: Camera;
   private readonly pointer: InteractionController;
+  private hoveredNodeId: string | null = null;
 
   constructor(options: WhiteboardEngineOptions) {
     this.container = options.container;
@@ -137,6 +138,8 @@ export class WhiteboardEngine {
         dragStart: (node) => this.handleNodeDragStart(node),
         dragMove: (node) => this.handleNodeDragMove(node),
         dragEnd: (node) => this.handleNodeDragEnd(node),
+        pointerEnter: (node) => this.handleNodePointerEnter(node),
+        pointerLeave: (node) => this.handleNodePointerLeave(node),
         doubleClick: (elementId) => this.handleNodeDoubleClick(elementId),
       },
     });
@@ -638,6 +641,7 @@ export class WhiteboardEngine {
         this.view.batchDraw();
         this.pointer.endDrag();
         this.callbacks.onTransferHover?.(null);
+        this.applyCursor();
         return;
       }
     }
@@ -654,6 +658,20 @@ export class WhiteboardEngine {
     this.commit("move");
     this.pointer.endDrag();
     this.callbacks.onTransferHover?.(null);
+    this.applyCursor();
+  }
+
+  private handleNodePointerEnter(node: Konva.Node): void {
+    this.hoveredNodeId = node.getAttr("elementId") as string;
+    this.applyCursor();
+  }
+
+  private handleNodePointerLeave(node: Konva.Node): void {
+    const id = node.getAttr("elementId") as string;
+    if (this.hoveredNodeId === id) {
+      this.hoveredNodeId = null;
+    }
+    this.applyCursor();
   }
 
   private updateTransferHover(): void {
@@ -983,7 +1001,10 @@ export class WhiteboardEngine {
   }
 
   private applyCursor(): void {
-    this.container.style.cursor = TOOL_META[this.tool].cursor;
+    const moving =
+      this.tool === "select" &&
+      (this.hoveredNodeId !== null || this.pointer.state.mode === "drag");
+    this.container.style.cursor = moving ? "move" : TOOL_META[this.tool].cursor;
   }
 
   private get selectModeActive(): boolean {
