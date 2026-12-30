@@ -148,7 +148,7 @@ export function WhiteboardView() {
                     />
                     <div
                       className={cn(
-                        "relative aspect-2/3 h-[min(72vh,760px)] min-h-105 overflow-hidden rounded-xl border bg-card shadow-sm",
+                        "relative aspect-4/5 h-[min(72vh,760px)] min-h-105 overflow-hidden rounded-xl border bg-card shadow-sm",
                         active && !transferTarget && "ring-2 ring-wb-accent/40",
                         transferTarget && "ring-2 ring-wb-accent",
                       )}
