@@ -71,8 +71,8 @@ export function PageSidebar({
                     type="search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search pages…"
-                    aria-label="Search pages by title"
+                    placeholder="Search titles and text…"
+                    aria-label="Search pages by title or text"
                     className="h-8 rounded-md border border-input bg-muted/40 pl-8 pr-8 text-sm [&::-webkit-search-cancel-button]:hidden"
                   />
                   {searching ? (

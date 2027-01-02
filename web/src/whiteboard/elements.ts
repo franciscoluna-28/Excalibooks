@@ -1,5 +1,13 @@
 import type { SceneElement } from "./types";
 
+export function getPageContentText(elements: readonly SceneElement[]): string {
+  return elements
+    .flatMap((element) => (element.type === "text" ? [element.text] : []))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function dedupeElementsById(
   elements: readonly SceneElement[],
 ): SceneElement[] {

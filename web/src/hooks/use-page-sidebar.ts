@@ -19,7 +19,7 @@ export function usePageFilter(summaries: PageSummary[]): {
       filter === "favorites"
         ? summaries.filter((row) => row.favorite)
         : summaries;
-    const trimmed = query.trim().toLowerCase();
+    const trimmed = query.trim().toLowerCase().replace(/\s+/g, " ");
     if (!trimmed) {
       return rows;
     }
@@ -31,6 +31,7 @@ export function usePageFilter(summaries: PageSummary[]): {
       return (
         label.toLowerCase().includes(trimmed) ||
         (row.name?.toLowerCase().includes(trimmed) ?? false) ||
+        row.contentText.toLowerCase().includes(trimmed) ||
         String(row.pageNumber).includes(trimmed)
       );
     });

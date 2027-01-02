@@ -2,9 +2,11 @@ import { expect, test } from "@playwright/test";
 import {
   drawStroke,
   openSidebar,
+  pageCanvas,
   waitForElementCount,
   waitForReady,
   waitUntilSaved,
+  waitWhileSaving,
 } from "./helpers";
 
 test("sidebar opens, navigates by page, and filters", async ({ page }) => {
@@ -15,7 +17,7 @@ test("sidebar opens, navigates by page, and filters", async ({ page }) => {
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
 
   await openSidebar(page);
-  const search = page.getByLabel("Search pages by title");
+  const search = page.getByLabel("Search pages by title or text");
   await expect(search).toBeVisible();
 
   await expect(
@@ -36,6 +38,42 @@ test("sidebar opens, navigates by page, and filters", async ({ page }) => {
   await expect(
     sidebar.getByRole("button", { name: "Page 1", exact: true }),
   ).toBeVisible();
+});
+
+test("sidebar search matches page text as well as titles", async ({ page }) => {
+  await page.goto("/");
+  await waitForReady(page);
+  await page.getByRole("button", { name: "Text" }).click();
+
+  const canvas = pageCanvas(page, 1);
+  const box = await canvas.boundingBox();
+  if (!box) {
+    throw new Error("Canvas for page 1 has no bounding box");
+  }
+  await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.15);
+  await page.keyboard.type("quantum pantry");
+  await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.8);
+  await waitWhileSaving(page);
+
+  await openSidebar(page);
+  const sidebar = page.locator('[data-slot="sidebar"]');
+  const search = page.getByLabel("Search pages by title or text");
+
+  await search.fill("quantum pantry");
+  await expect(
+    sidebar.getByRole("button", { name: "Page 1", exact: true }),
+  ).toBeVisible();
+  await expect(
+    sidebar.getByRole("button", { name: "Page 2", exact: true }),
+  ).toHaveCount(0);
+
+  await search.fill("Page 2");
+  await expect(
+    sidebar.getByRole("button", { name: "Page 2", exact: true }),
+  ).toBeVisible();
+  await expect(
+    sidebar.getByRole("button", { name: "Page 1", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("sidebar page list stays inside the viewport", async ({ page }) => {

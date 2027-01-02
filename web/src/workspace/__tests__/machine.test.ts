@@ -22,6 +22,17 @@ function rectangle(): SceneElement {
   };
 }
 
+function textBlock(text: string): SceneElement {
+  return {
+    ...createElementBase("text", { x: 1, y: 2, width: 3, height: 4 }),
+    type: "text",
+    text,
+    fontFamily: "virgil",
+    fontSize: 20,
+    lineHeight: 1.25,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -53,10 +64,34 @@ function setup() {
     2: createPageDoc("book", 2),
   };
   const summaries = [
-    { pageNumber: 1, favorite: false, hasContent: false, updatedAt: "" },
-    { pageNumber: 2, favorite: false, hasContent: false, updatedAt: "" },
-    { pageNumber: 3, favorite: false, hasContent: false, updatedAt: "" },
-    { pageNumber: 4, favorite: false, hasContent: false, updatedAt: "" },
+    {
+      pageNumber: 1,
+      favorite: false,
+      hasContent: false,
+      contentText: "",
+      updatedAt: "",
+    },
+    {
+      pageNumber: 2,
+      favorite: false,
+      hasContent: false,
+      contentText: "",
+      updatedAt: "",
+    },
+    {
+      pageNumber: 3,
+      favorite: false,
+      hasContent: false,
+      contentText: "",
+      updatedAt: "",
+    },
+    {
+      pageNumber: 4,
+      favorite: false,
+      hasContent: false,
+      contentText: "",
+      updatedAt: "",
+    },
   ];
   const deferredDelete = deferred<void>();
   const database = {
@@ -133,8 +168,23 @@ describe("workspace state machine", () => {
     const context = snapshot.context as WorkspaceContext;
     expect(context.pages[1].elements).toHaveLength(1);
     expect(context.summaries[0].hasContent).toBe(true);
+    expect(context.summaries[0].contentText).toBe("");
     expect(persistence.enqueue).toHaveBeenCalledWith({
       pages: [context.pages[1]],
     });
+  });
+
+  it("keeps committed text in the page summary for content search", async () => {
+    const { actor } = setup();
+    await boot(actor);
+
+    actor.send({
+      type: "COMMIT_PAGE",
+      pageNumber: 1,
+      elements: [rectangle(), textBlock("  First   note\nline  ")],
+    });
+
+    const context = actor.getSnapshot().context as WorkspaceContext;
+    expect(context.summaries[0].contentText).toBe("First note line");
   });
 });

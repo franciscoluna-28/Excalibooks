@@ -6,7 +6,7 @@ import {
   unwrap,
 } from "idb";
 import { createPageDoc, spreadPageNumbers } from "@/whiteboard/defaults";
-import { dedupeElementsById } from "@/whiteboard/elements";
+import { dedupeElementsById, getPageContentText } from "@/whiteboard/elements";
 import type {
   AssetRecord,
   NotebookMeta,
@@ -391,6 +391,7 @@ export class WhiteboardDatabase {
           pageNumber,
           favorite: false,
           hasContent: false,
+          contentText: "",
           updatedAt: "",
         };
       }
@@ -399,6 +400,7 @@ export class WhiteboardDatabase {
         name: page.name,
         favorite: page.favorite === true,
         hasContent: page.elements.length > 0,
+        contentText: getPageContentText(page.elements),
         updatedAt: page.updatedAt,
       };
     });

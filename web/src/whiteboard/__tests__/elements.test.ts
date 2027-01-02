@@ -4,6 +4,7 @@ import { createElementBase } from "@/whiteboard/defaults";
 import {
   dedupeElementsById,
   mergeTransferredElements,
+  getPageContentText,
 } from "@/whiteboard/elements";
 import type { SceneElement, ShapeElement } from "@/whiteboard/types";
 
@@ -18,6 +19,17 @@ function rectangle(id: string, x: number): ShapeElement {
     }),
     type: "rectangle",
     radius: 0,
+  };
+}
+
+function textBlock(id: string, text: string): SceneElement {
+  return {
+    ...createElementBase("text", { id, x: 0, y: 0, width: 10, height: 10 }),
+    type: "text",
+    text,
+    fontFamily: "virgil",
+    fontSize: 20,
+    lineHeight: 1.25,
   };
 }
 
@@ -103,5 +115,16 @@ describe("element id invariants", () => {
 
     expect(ids(result)).toEqual(["a"]);
     expect((result[0] as ShapeElement).x).toBe(2);
+  });
+
+  it("extracts and normalizes only text element content", () => {
+    const result = getPageContentText([
+      rectangle("a", 1),
+      textBlock("b", "  First   note\nline  "),
+      textBlock("c", "Second\t note"),
+      textBlock("d", "   "),
+    ]);
+
+    expect(result).toBe("First note line Second note");
   });
 });

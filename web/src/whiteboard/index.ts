@@ -31,6 +31,7 @@ export {
 export {
   dedupeElementsById,
   mergeTransferredElements,
+  getPageContentText,
 } from "./elements";
 export { WhiteboardEngine, type WhiteboardEngineOptions } from "./engine";
 export {

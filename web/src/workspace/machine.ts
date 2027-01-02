@@ -12,7 +12,10 @@ import {
   savePersistedTool,
   spreadPageNumbers,
 } from "@/whiteboard/defaults";
-import { mergeTransferredElements } from "@/whiteboard/elements";
+import {
+  mergeTransferredElements,
+  getPageContentText,
+} from "@/whiteboard/elements";
 import { clamp, clampElementsToPage } from "@/whiteboard/geometry";
 import { cloneElements } from "@/whiteboard/history";
 import type {
@@ -60,6 +63,7 @@ function summaryForPage(page: PageDoc): PageSummary {
     name: page.name,
     favorite: page.favorite === true,
     hasContent: page.elements.length > 0,
+    contentText: getPageContentText(page.elements),
     updatedAt: page.updatedAt,
   };
 }

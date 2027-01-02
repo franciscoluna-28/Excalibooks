@@ -150,6 +150,7 @@ export interface PageSummary {
   name?: string;
   favorite: boolean;
   hasContent: boolean;
+  contentText: string;
   updatedAt: string;
 }
 
