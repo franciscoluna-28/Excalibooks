@@ -73,14 +73,27 @@ export async function waitWhileSaving(page: Page) {
   await waitUntilSaved(page);
 }
 
+export async function openNotebookSwitcher(page: Page) {
+  const trigger = page.getByRole("button", { name: /^Switch notebook:/ });
+  await expect(trigger).toBeVisible();
+  const menu = page.getByRole("menu").first();
+  if (!(await menu.isVisible().catch(() => false))) {
+    await trigger.click();
+  }
+  await expect(menu).toBeVisible();
+}
+
 export async function openNotebookActions(page: Page, title: string) {
-  const trigger = page.getByRole("button", {
+  await openNotebookSwitcher(page);
+  const trigger = page.getByRole("menuitem", {
     name: `Notebook ${title} actions`,
     exact: true,
   });
   await expect(trigger).toBeVisible();
   await trigger.click();
-  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Rename", exact: true }),
+  ).toBeVisible();
 }
 
 export async function readPageElements(

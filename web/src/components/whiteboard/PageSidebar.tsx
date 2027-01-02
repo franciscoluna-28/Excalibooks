@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, Star, X } from "lucide-react";
+import { Search, Star, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,18 +8,15 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
-  SidebarGroupAction,
   SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { usePageFilter } from "@/hooks/use-page-sidebar";
 import { cn } from "@/lib/utils";
 import type { NotebookMeta, PageSummary } from "@/whiteboard/types";
 
-import { NotebookRow } from "./NotebookRow";
+import { NotebookSwitcher } from "./NotebookSwitcher";
 import { PageSidebarMenu } from "./PageSidebarMenu";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
 import { workspaceDialogActions } from "./workspace-dialog-store";
@@ -59,35 +56,6 @@ export function PageSidebar({
     <>
       <Sidebar collapsible="offcanvas">
         <SidebarContent className="p-0">
-          <SidebarGroup className="gap-1 border-b border-sidebar-border">
-            <SidebarGroupLabel>Notebooks</SidebarGroupLabel>
-            <SidebarGroupAction
-              type="button"
-              aria-label="New notebook"
-              onClick={onCreateNotebook}
-            >
-              <Plus aria-hidden />
-            </SidebarGroupAction>
-            <SidebarGroupContent className="max-h-56 overflow-y-auto">
-              <SidebarMenu className="gap-1.5 px-1.5 pb-1">
-                {notebooks.map((notebook) => (
-                  <SidebarMenuItem key={notebook.id}>
-                    <NotebookRow
-                      notebook={notebook}
-                      active={notebook.id === notebookId}
-                      onSwitch={onSwitchNotebook}
-                      onRequestRename={
-                        workspaceDialogActions.openRenameNotebook
-                      }
-                      onRequestDelete={
-                        workspaceDialogActions.openDeleteNotebook
-                      }
-                    />
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
           <SidebarGroup className="min-h-0 flex-1 p-0">
             <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
               <div className="flex flex-col gap-3 border-b border-sidebar-border px-3 py-2.5">
@@ -120,7 +88,7 @@ export function PageSidebar({
                     </Button>
                   ) : null}
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-1 my-1">
                   <Button
                     type="button"
                     variant={filter === "all" ? "secondary" : "ghost"}
@@ -158,6 +126,16 @@ export function PageSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
+        <SidebarFooter className="border-t border-sidebar-border p-4">
+          <NotebookSwitcher
+            notebooks={notebooks}
+            notebookId={notebookId}
+            onSwitch={onSwitchNotebook}
+            onCreate={onCreateNotebook}
+            onRequestRename={workspaceDialogActions.openRenameNotebook}
+            onRequestDelete={workspaceDialogActions.openDeleteNotebook}
+          />
+        </SidebarFooter>
       </Sidebar>
       <WorkspaceDialogs />
     </>
