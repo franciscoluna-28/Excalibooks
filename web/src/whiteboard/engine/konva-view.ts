@@ -55,6 +55,8 @@ export interface KonvaNodeEvents {
   dragStart(node: Konva.Node): void;
   dragMove(node: Konva.Node): void;
   dragEnd(node: Konva.Node): void;
+  pointerEnter(node: Konva.Node): void;
+  pointerLeave(node: Konva.Node): void;
   doubleClick(elementId: string): void;
 }
 
